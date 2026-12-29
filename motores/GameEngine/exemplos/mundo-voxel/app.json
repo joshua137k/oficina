@@ -1,0 +1,7 @@
+{
+  "id": "pt.exemplo.enginevoxel",
+  "name": "Mundo Voxel",
+  "version": "0.1.0",
+  "orientation": "landscape",
+  "background_color": "#080a14"
+}

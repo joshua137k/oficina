@@ -1,0 +1,9 @@
+[package]
+name = "fisica"
+version = "0.1.0"
+edition = "2021"
+description = "Motor de física 2D e 3D escrito do zero"
+
+[dependencies]
+# Só funções matemáticas (sin, exp...) em Rust puro: dão os mesmos bits no PC e no WebAssembly.
+libm = "=0.2.15"

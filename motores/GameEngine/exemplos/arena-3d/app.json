@@ -1,0 +1,7 @@
+{
+  "id": "pt.exemplo.engine3d",
+  "name": "Robo Arena",
+  "version": "0.1.0",
+  "orientation": "landscape",
+  "background_color": "#080a14"
+}

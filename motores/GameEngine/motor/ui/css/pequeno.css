@@ -1,0 +1,45 @@
+/* telemóvel deitado: tudo mais baixo, para caber sem rolar */
+@media (max-height: 520px) {
+  .ui-raiz { font-size: 13px; }
+  .ui-botao { min-height: 36px; padding: 4px 16px; font-size: 14px; }
+  .ui-botao.redondo { width: 38px; height: 38px; min-height: 0; padding: 0; }
+  .ui-ecra.titulo > .ui-caixa { gap: 7px; }
+  .ui-ecra.titulo > .ui-caixa > :not(.ui-cabeca) { width: min(300px, 100%); }
+  .ui-ecra.titulo .ui-botoes, .ui-botoes { gap: 8px; }
+  .ui-ecra.janela > .ui-caixa { gap: 7px; padding: 12px 16px; border-radius: 16px; }
+  .ui-ecra.janela.larga > .ui-caixa .ui-botoes { flex-direction: row; justify-content: center; }
+  .ui-cabeca h1 { font-size: 19px; }
+  .ui-cabeca p { margin-top: 0; }
+  .ui-conteudo { gap: 5px; }
+  .ui-campo { min-height: 30px; }
+  .ui-campo input[type="text"] { padding: 4px 10px; }
+  .ui-simbolo { width: 44px; height: 44px; font-size: 24px; }
+  .ui-dados div { padding: 4px 12px; }
+  .ui-dados b { font-size: 18px; }
+  .ui-rodape { display: none; }
+  .ui-anuncio { top: 34%; }
+  .ui-anuncio h2 { font-size: 30px; }
+  .ui-anuncio p { font-size: 13px; }
+  .ui-pastilha { min-height: 32px; }
+  .ui-pastilha > .ui-bolha { width: 22px; height: 22px; font-size: 13px; }
+  .ui-pastilha b { font-size: 14px; }
+  .ui-vidas { padding: 5px 9px; font-size: 16px; }
+  .ui-itens button { width: 36px; height: 42px; }
+  .ui-itens .ui-cubo { width: 24px; height: 24px; }
+  .ui-ecra.titulo .ui-cabeca p { margin-top: 6px; }
+  .ui-objetivos { min-width: 130px; padding: 5px 10px; }
+  .ui-objetivos ul { font-size: 11px; }
+  .ui-pontos { font-size: 22px; }
+}
+@media (max-width: 620px) {
+  .ui-ecra.titulo { background: rgba(var(--ui-fundo), .72); }
+  .ui-ecra.titulo > .ui-caixa { margin: auto; align-items: center; }
+  .ui-ecra.titulo .ui-cabeca p { max-width: none; }
+  .ui-ecra.titulo .ui-cabeca { text-align: center; }
+  .ui-ecra.titulo .ui-botao { justify-content: center; }
+}
+/* telemóvel ao alto: o anúncio fica abaixo do que o HUD tiver ao cimo */
+@media (max-width: 620px) and (orientation: portrait) {
+  .ui-anuncio { top: max(24%, calc(var(--ui-cima-fundo, 0px) + 110px)); }
+}
+@media (prefers-reduced-motion: reduce) { .ui-raiz * { animation: none !important; transition: none !important; } }

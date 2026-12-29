@@ -1,0 +1,7 @@
+{
+  "id": "pt.exemplo.ID_DA_APP",
+  "name": "NOME_DA_APP",
+  "version": "0.1.0",
+  "background_color": "#f3f4f5",
+  "window": { "width": 1280, "height": 820 }
+}

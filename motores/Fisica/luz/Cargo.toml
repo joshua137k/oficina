@@ -1,0 +1,18 @@
+[package]
+name = "fisica-luz"
+version = "3.1.0"
+edition = "2021"
+description = "Light Render: path tracer na placa gráfica, com a ótica do motor de física"
+
+[[bin]]
+name = "lightrender"
+path = "src/main.rs"
+
+[dependencies]
+fisica = { path = "../nucleo" }
+wgpu = "24"
+pollster = "0.4"
+bytemuck = "1"
+serde_json = "1"
+png = "0.17"
+gltf = "1"

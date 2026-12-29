@@ -1,0 +1,58 @@
+/* Estilo «limpo»: sem caixas nem degradês, só texto e uma barra de cor.
+   Todas as regras começam por html[data-ui="limpo"]: mexer aqui não estraga os outros estilos. */
+html[data-ui="limpo"] { --ui-cartao: #ffffff0d; --ui-cartao-borda: 1px solid #ffffff24; --ui-cartao-raio: 2px; --ui-painel: #08090ce6; --ui-painel-borda: 0; --ui-painel-raio: 2px; }
+html[data-ui="limpo"] { --ui-letra: "Segoe UI", Roboto, Ubuntu, "Noto Sans", "DejaVu Sans", system-ui, sans-serif; --ui-raio: 2px; }
+html[data-ui="limpo"] .ui-botao { background: none; border: 0; border-radius: 0; box-shadow: none; font-weight: 400; color: #d6d9e0; text-shadow: 0 1px 3px #000c; transition: color .1s, padding-left .12s; }
+html[data-ui="limpo"] .ui-botao > .ui-icone:not(:only-child) { display: none; }
+html[data-ui="limpo"] .ui-botao:hover,
+html[data-ui="limpo"] .ui-botao:focus-visible { transform: none; color: #fff; }
+html[data-ui="limpo"] .ui-botao.principal { background: none; box-shadow: none; color: #fff; font-weight: 700; }
+html[data-ui="limpo"] .ui-botao.perigo { color: var(--ui-perigo); }
+html[data-ui="limpo"] .ui-teclas-ativas .ui-raiz .ui-botao:focus,
+html[data-ui="limpo"] .ui-teclas-ativas .ui-raiz input:focus { outline: 1px solid var(--ui-destaque); }
+html[data-ui="limpo"] .ui-ecra.titulo { background: linear-gradient(90deg, #000c, #0008 34%, #0000 62%); }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca h1 { font-size: clamp(30px, min(4.8vw, 10vh), 54px); font-weight: 200; text-transform: none; letter-spacing: .01em; line-height: 1.05; text-shadow: none; }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca h1 em { font-weight: 700; color: #fff; text-shadow: none; }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca::after { content: ""; display: block; width: 44px; height: 3px; margin-top: 14px; background: var(--ui-destaque); }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca p { color: #c3c7d1; text-shadow: 0 1px 3px #000; font-weight: 400; }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-botoes { gap: 0; }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-botao { font-size: 1.35em; padding-left: 14px; border-left: 3px solid transparent; }
+html[data-ui="limpo"] .ui-ecra.titulo .ui-botao.principal,
+html[data-ui="limpo"] .ui-ecra.titulo .ui-botao:hover,
+html[data-ui="limpo"] .ui-ecra.titulo .ui-botao:focus-visible { border-left-color: var(--ui-destaque); padding-left: 22px; }
+html[data-ui="limpo"] .ui-ecra.janela { background: #08090cd9; }
+html[data-ui="limpo"] .ui-ecra.janela > .ui-caixa { background: none; border: 0; box-shadow: none; width: min(360px, 100%); }
+html[data-ui="limpo"] .ui-ecra.janela.larga > .ui-caixa { width: min(520px, 100%); }
+html[data-ui="limpo"] .ui-cabeca h1 { font-weight: 300; }
+html[data-ui="limpo"] .ui-ecra.janela .ui-botoes { gap: 0; }
+html[data-ui="limpo"] .ui-ecra.janela .ui-botao { border-top: 1px solid #ffffff1f; }
+html[data-ui="limpo"] .ui-ecra.janela .ui-botao.principal { color: var(--ui-destaque); }
+html[data-ui="limpo"] .ui-simbolo { display: none; }
+html[data-ui="limpo"] .ui-dados { gap: 34px; }
+html[data-ui="limpo"] .ui-dados div { background: none; padding: 4px 0; min-width: 0; }
+html[data-ui="limpo"] .ui-dados b { font-size: 34px; font-weight: 200; }
+html[data-ui="limpo"] .ui-escolha,
+html[data-ui="limpo"] .ui-campo input[type="text"] { background: none; border: 0; border-bottom: 1px solid #ffffff38; border-radius: 0; }
+html[data-ui="limpo"] .ui-escolha button { border-radius: 0; font-weight: 400; }
+html[data-ui="limpo"] .ui-escolha button[aria-pressed="true"] { background: none; color: #fff; font-weight: 700; box-shadow: inset 0 -2px 0 var(--ui-destaque); }
+html[data-ui="limpo"] .ui-pastilha,
+html[data-ui="limpo"] .ui-vidas { background: none; border: 0; box-shadow: none; padding-left: 0; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+html[data-ui="limpo"] .ui-pastilha { min-height: 28px; }
+html[data-ui="limpo"] .ui-pastilha > .ui-bolha { background: none; color: var(--ui-cor, var(--ui-destaque)); filter: drop-shadow(0 1px 2px #000); }
+html[data-ui="limpo"] .ui-pastilha small { color: #e4e6ec; }
+html[data-ui="limpo"] .ui-hud .ui-botao.redondo { background: #0006; border-radius: 4px; }
+html[data-ui="limpo"] .ui-dica { background: none; text-shadow: 0 1px 3px #000, 0 0 2px #000; font-weight: 400; }
+html[data-ui="limpo"] kbd.ui-tecla { background: #0008; border: 1px solid #ffffff55; border-radius: 3px; }
+html[data-ui="limpo"] .ui-itens { background: #0007; border: 0; border-radius: 3px; gap: 2px; padding: 3px; }
+html[data-ui="limpo"] .ui-itens button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; }
+html[data-ui="limpo"] .ui-itens button.ativo { transform: none; background: #ffffff1f; border-bottom-color: var(--ui-destaque); }
+html[data-ui="limpo"] .ui-aviso { background: #000a; border: 0; border-left: 3px solid var(--ui-destaque); border-radius: 0; box-shadow: none; font-weight: 400; }
+html[data-ui="limpo"] .ui-anuncio h2 { font-weight: 200; text-transform: none; text-shadow: 0 2px 12px #000; }
+@media (max-height: 520px) {
+  html[data-ui="limpo"] .ui-ecra.titulo .ui-botao { font-size: 1.15em; min-height: 32px; }
+  html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca::after { margin-top: 6px; }
+}
+@media (max-width: 620px) {
+  html[data-ui="limpo"] .ui-ecra.titulo { background: #05060ab8; }
+  html[data-ui="limpo"] .ui-ecra.titulo .ui-cabeca::after { margin-inline: auto; }
+}

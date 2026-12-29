@@ -1,0 +1,661 @@
+/**
+ * Mundo de física 2D. Os corpos são identificados por um número (id).
+ */
+export class Mundo2D {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        Mundo2DFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_mundo2d_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    comprimento() {
+        const ret = wasm.mundo2d_comprimento(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * p = [tipo, forma, x, y, ângulo, a, b, densidade, atrito, ressalto, sensor, travarRotação, ccd]
+     * tipo: 0 fixo, 1 dinâmico, 2 cinemático. forma: 0 caixa (a,b = meias medidas), 1 bola (a = raio),
+     * 2 cápsula (a = raio, b = meia altura do cilindro).
+     * @param {Float32Array | number[]} p
+     * @returns {number}
+     */
+    criar(p) {
+        const ptr0 = passArrayF32ToWasm0(p, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.mundo2d_criar(this.__wbg_ptr, ptr0, len0);
+        return ret >>> 0;
+    }
+    /**
+     * [x, y, ângulo, vx, vy, velocidade angular]
+     * @param {number} id
+     * @returns {Float32Array}
+     */
+    estado(id) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.mundo2d_estado(retptr, this.__wbg_ptr, id);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Eventos desde a última leitura: grupos [começou(1)/acabou(0), a, b, sensor].
+     * @returns {Uint32Array}
+     */
+    eventos() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.mundo2d_eventos(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     */
+    impulso(id, x, y) {
+        wasm.mundo2d_impulso(this.__wbg_ptr, id, x, y);
+    }
+    /**
+     * Escreve na saída as posições entre o penúltimo e o último passo (alfa 0..1).
+     * @param {number} alfa
+     */
+    interpolar(alfa) {
+        wasm.mundo2d_interpolar(this.__wbg_ptr, alfa);
+    }
+    /**
+     * Corpo cinemático (plataforma móvel): vai para este ponto no próximo passo.
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     */
+    mover_para(id, x, y) {
+        wasm.mundo2d_mover_para(this.__wbg_ptr, id, x, y);
+    }
+    /**
+     * Move um personagem cinemático sem atravessar nada. Devolve 1 se está no chão, +2 se escorrega.
+     * @param {number} id
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dt
+     * @returns {number}
+     */
+    mover_personagem(id, dx, dy, dt) {
+        const ret = wasm.mundo2d_mover_personagem(this.__wbg_ptr, id, dx, dy, dt);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} gx
+     * @param {number} gy
+     */
+    constructor(gx, gy) {
+        const ret = wasm.mundo2d_new(gx, gy);
+        this.__wbg_ptr = ret;
+        Mundo2DFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} dt
+     */
+    passo(dt) {
+        wasm.mundo2d_passo(this.__wbg_ptr, dt);
+    }
+    /**
+     * @returns {number}
+     */
+    ponteiro() {
+        const ret = wasm.mundo2d_ponteiro(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Teletransporta (sem interpolação).
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     * @param {number} angulo
+     */
+    posicao(id, x, y, angulo) {
+        wasm.mundo2d_posicao(this.__wbg_ptr, id, x, y, angulo);
+    }
+    /**
+     * [id, distância, normal x, normal y] do primeiro corpo atingido, ou vazio.
+     * @param {number} ox
+     * @param {number} oy
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} max
+     * @param {number} ignorar
+     * @returns {Float32Array}
+     */
+    raio(ox, oy, dx, dy, max, ignorar) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.mundo2d_raio(retptr, this.__wbg_ptr, ox, oy, dx, dy, max, ignorar);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {number} id
+     */
+    remover(id) {
+        wasm.mundo2d_remover(this.__wbg_ptr, id);
+    }
+    /**
+     * @param {number} id
+     * @param {number} vx
+     * @param {number} vy
+     */
+    velocidade(id, vx, vy) {
+        wasm.mundo2d_velocidade(this.__wbg_ptr, id, vx, vy);
+    }
+}
+if (Symbol.dispose) Mundo2D.prototype[Symbol.dispose] = Mundo2D.prototype.free;
+
+export class Voxel {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        VoxelFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_voxel_free(ptr, 0);
+    }
+    /**
+     * Todas as mudanças: [x, y, z, tipo, x, y, z, tipo, ...]
+     * @returns {Int32Array}
+     */
+    alteracoes() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_alteracoes(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayI32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Altura do chão em (x, z): o y logo acima do bloco sólido mais alto.
+     * @param {number} x
+     * @param {number} z
+     * @returns {number}
+     */
+    altura(x, z) {
+        const ret = wasm.voxel_altura(this.__wbg_ptr, x, z);
+        return ret;
+    }
+    /**
+     * Muda um bloco. A mudança fica guardada mesmo que o pedaço não esteja em memória.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} t
+     * @returns {boolean}
+     */
+    definir(x, y, z, t) {
+        const ret = wasm.voxel_definir(this.__wbg_ptr, x, y, z, t);
+        return ret !== 0;
+    }
+    /**
+     * Tira da memória os blocos gerados longe de (cx, cz). As mudanças do jogador ficam.
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} raio
+     */
+    descartar_longe(cx, cz, raio) {
+        wasm.voxel_descartar_longe(this.__wbg_ptr, cx, cz, raio);
+    }
+    /**
+     * Cria as malhas de um pedaço. Lê-as com malha_posicao(...) etc. Devolve o número de triângulos.
+     * @param {number} cx
+     * @param {number} cz
+     * @returns {number}
+     */
+    malha(cx, cz) {
+        const ret = wasm.voxel_malha(this.__wbg_ptr, cx, cz);
+        return ret >>> 0;
+    }
+    /**
+     * @param {boolean} transparente
+     * @returns {Float32Array}
+     */
+    malha_cor(transparente) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_malha_cor(retptr, this.__wbg_ptr, transparente);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {boolean} transparente
+     * @returns {Uint32Array}
+     */
+    malha_indices(transparente) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_malha_indices(retptr, this.__wbg_ptr, transparente);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayU32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * [y mínimo, y máximo] da malha.
+     * @param {boolean} transparente
+     * @returns {Float32Array}
+     */
+    malha_limites(transparente) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_malha_limites(retptr, this.__wbg_ptr, transparente);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {boolean} transparente
+     * @returns {Float32Array}
+     */
+    malha_normal(transparente) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_malha_normal(retptr, this.__wbg_ptr, transparente);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {boolean} transparente
+     * @returns {Float32Array}
+     */
+    malha_posicao(transparente) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_malha_posicao(retptr, this.__wbg_ptr, transparente);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Move uma caixa (posição = centro dos pés) sem atravessar blocos.
+     * Devolve [x, y, z, marcas]: 1 no chão, 2 bateu no teto, 4 bateu numa parede.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} meia
+     * @param {number} alto
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dz
+     * @returns {Float32Array}
+     */
+    mover(x, y, z, meia, alto, dx, dy, dz) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_mover(retptr, this.__wbg_ptr, x, y, z, meia, alto, dx, dy, dz);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * modo: 0 natural, 1 ilhas flutuantes, 2 plano
+     * @param {number} semente
+     * @param {number} modo
+     */
+    constructor(semente, modo) {
+        const ret = wasm.voxel_new(semente, modo);
+        this.__wbg_ptr = ret;
+        VoxelFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @returns {number}
+     */
+    obter(x, y, z) {
+        const ret = wasm.voxel_obter(this.__wbg_ptr, x, y, z);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    pedacos_em_memoria() {
+        const ret = wasm.voxel_pedacos_em_memoria(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Primeiro bloco no caminho de um raio: [x, y, z, nx, ny, nz, distância, tipo], ou vazio.
+     * @param {number} ox
+     * @param {number} oy
+     * @param {number} oz
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dz
+     * @param {number} max
+     * @returns {Float32Array}
+     */
+    raio(ox, oy, oz, dx, dy, dz, max) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.voxel_raio(retptr, this.__wbg_ptr, ox, oy, oz, dx, dy, dz, max);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v1;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) Voxel.prototype[Symbol.dispose] = Voxel.prototype.free;
+
+/**
+ * Memória do WebAssembly, para o JavaScript ler as posições sem cópias.
+ * @returns {any}
+ */
+export function memoria() {
+    const ret = wasm.memoria();
+    return ret;
+}
+function __wbg_get_imports() {
+    const import0 = {
+        __proto__: null,
+        __wbg___wbindgen_memory_921a0422027da8da: function() {
+            const ret = wasm.memory;
+            return ret;
+        },
+        __wbg___wbindgen_throw_a69a1cfc42edeaa0: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbindgen_init_externref_table: function() {
+            const table = wasm.__wbindgen_externrefs;
+            table.set(0, undefined);
+            table.set(1024, undefined);
+            table.set(1025, null);
+            table.set(1026, true);
+            table.set(1027, false);
+        },
+    };
+    return {
+        __proto__: null,
+        "./backoffice_bg.js": import0,
+    };
+}
+
+const Mundo2DFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_mundo2d_free(ptr, 1));
+const VoxelFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_voxel_free(ptr, 1));
+
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayI32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getInt32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+let cachedDataViewMemory0 = null;
+function getDataViewMemory0() {
+    if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)) {
+        cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
+    }
+    return cachedDataViewMemory0;
+}
+
+let cachedFloat32ArrayMemory0 = null;
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
+}
+
+let cachedInt32ArrayMemory0 = null;
+function getInt32ArrayMemory0() {
+    if (cachedInt32ArrayMemory0 === null || cachedInt32ArrayMemory0.byteLength === 0) {
+        cachedInt32ArrayMemory0 = new Int32Array(wasm.memory.buffer);
+    }
+    return cachedInt32ArrayMemory0;
+}
+
+function getStringFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    if (len <= 12) {
+        const mem = getUint8ArrayMemory0();
+        const end = ptr + len;
+        let str = '';
+        let i = ptr;
+        for (; i + 4 <= end; i += 4) {
+            const a = mem[i], b = mem[i + 1], c = mem[i + 2], d = mem[i + 3];
+            if ((a | b | c | d) > 0x7F) break;
+            str += String.fromCharCode(a, b, c, d);
+        }
+        for (; i < end; i++) {
+            if (mem[i] > 0x7F) break;
+            str += String.fromCharCode(mem[i]);
+        }
+        if (i === end) return str;
+    }
+    return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
+}
+
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
+}
+
+let cachedUint8ArrayMemory0 = null;
+function getUint8ArrayMemory0() {
+    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
+        cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
+    }
+    return cachedUint8ArrayMemory0;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+cachedTextDecoder.decode();
+const MAX_SAFARI_DECODE_BYTES = 2146435072;
+let numBytesDecoded = 0;
+function decodeText(bytes) {
+    numBytesDecoded += bytes.length;
+    if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
+        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+        cachedTextDecoder.decode();
+        numBytesDecoded = bytes.length;
+    }
+    return cachedTextDecoder.decode(bytes);
+}
+
+let WASM_VECTOR_LEN = 0;
+
+let wasmModule, wasmInstance, wasm;
+function __wbg_finalize_init(instance, module) {
+    wasmInstance = instance;
+    wasm = instance.exports;
+    wasmModule = module;
+    cachedDataViewMemory0 = null;
+    cachedFloat32ArrayMemory0 = null;
+    cachedInt32ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
+    cachedUint8ArrayMemory0 = null;
+    wasm.__wbindgen_start();
+    return wasm;
+}
+
+async function __wbg_load(module, imports) {
+    if (typeof Response === 'function' && module instanceof Response) {
+        if (!module.ok) {
+            throw new Error(`failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`);
+        }
+
+        if (typeof WebAssembly.instantiateStreaming === 'function') {
+            try {
+                return await WebAssembly.instantiateStreaming(module, imports);
+            } catch (e) {
+                const validResponse = expectedResponseType(module.type);
+
+                if (validResponse && module.headers.get('Content-Type') !== 'application/wasm') {
+                    console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
+
+                } else { throw e; }
+            }
+        }
+
+        const bytes = await module.arrayBuffer();
+        return await WebAssembly.instantiate(bytes, imports);
+    } else {
+        const instance = await WebAssembly.instantiate(module, imports);
+
+        if (instance instanceof WebAssembly.Instance) {
+            return { instance, module };
+        } else {
+            return instance;
+        }
+    }
+
+    function expectedResponseType(type) {
+        switch (type) {
+            case 'basic': case 'cors': case 'default': return true;
+        }
+        return false;
+    }
+}
+
+function initSync(module) {
+    if (wasm !== undefined) return wasm;
+
+
+    if (module !== undefined) {
+        if (Object.getPrototypeOf(module) === Object.prototype) {
+            ({module} = module)
+        } else {
+            console.warn('using deprecated parameters for `initSync()`; pass a single object instead')
+        }
+    }
+
+    const imports = __wbg_get_imports();
+    if (!(module instanceof WebAssembly.Module)) {
+        module = new WebAssembly.Module(module);
+    }
+    const instance = new WebAssembly.Instance(module, imports);
+    return __wbg_finalize_init(instance, module);
+}
+
+let __wbg_init_promise;
+async function __wbg_init(module_or_path) {
+    if (wasm !== undefined) return wasm;
+    if (__wbg_init_promise === undefined) {
+        __wbg_init_promise = __wbg_init_once(module_or_path);
+        __wbg_init_promise.catch(() => { __wbg_init_promise = undefined; });
+    }
+    return __wbg_init_promise;
+}
+
+async function __wbg_init_once(module_or_path) {
+
+    if (module_or_path !== undefined) {
+        if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
+            ({module_or_path} = module_or_path)
+        } else {
+            console.warn('using deprecated parameters for the initialization function; pass a single object instead')
+        }
+    }
+
+    if (module_or_path === undefined) {
+        module_or_path = new URL('backoffice_bg.wasm', import.meta.url);
+    }
+    const imports = __wbg_get_imports();
+
+    if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {
+        module_or_path = fetch(module_or_path);
+    }
+
+    const { instance, module } = await __wbg_load(await module_or_path, imports);
+
+    return __wbg_finalize_init(instance, module);
+}
+
+export { initSync, __wbg_init as default };

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Native AppBuilder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Módulo nativo</h1>
+    <p class="muted">Estado: <b id="estado">sem módulo</b> · Plataforma: <b id="platform">?</b></p>
+
+    <section>
+      <button id="btn-abrir">Arrancar módulo</button>
+      <button id="btn-sistema">Sistema</button>
+      <button id="btn-somar">Somar 1 + 2</button>
+      <button id="btn-falhar">Erro</button>
+      <button id="btn-contar">Contar (progresso)</button>
+      <button id="btn-cancelar">Cancelar contagem</button>
+      <button id="btn-timeout">Timeout 300 ms</button>
+      <button id="btn-rajada">Rajada de 5000 eventos</button>
+      <button id="btn-abortar">Matar o módulo</button>
+      <button id="btn-parar">Parar (stop)</button>
+    </section>
+
+    <progress id="barra" max="1" value="0"></progress>
+    <pre id="log"></pre>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

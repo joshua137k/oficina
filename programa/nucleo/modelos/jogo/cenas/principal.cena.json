@@ -1,0 +1,373 @@
+{
+  "formato": 1,
+  "raiz": {
+    "tipo": "No3D",
+    "nome": "Principal",
+    "filhos": [
+      {
+        "tipo": "Ambiente",
+        "nome": "Ambiente",
+        "props": {
+          "nevoa": true,
+          "nevoaPerto": 40,
+          "nevoaLonge": 160
+        }
+      },
+      {
+        "tipo": "Sol",
+        "nome": "Sol",
+        "props": {
+          "pos": [
+            0,
+            12,
+            0
+          ],
+          "rot": [
+            -52,
+            35,
+            0
+          ]
+        }
+      },
+      {
+        "tipo": "Camara",
+        "nome": "Camara",
+        "props": {
+          "pos": [
+            0,
+            6,
+            11
+          ],
+          "rot": [
+            -24,
+            0,
+            0
+          ],
+          "seguir": "../Jogador"
+        }
+      },
+      {
+        "tipo": "Malha",
+        "nome": "Chao",
+        "props": {
+          "pos": [
+            0,
+            -0.5,
+            0
+          ],
+          "tamanho": [
+            40,
+            1,
+            40
+          ],
+          "cor": "#5d8a4c",
+          "colisao": "fixa",
+          "brilho": 0.05
+        }
+      },
+      {
+        "tipo": "No3D",
+        "nome": "Plataformas",
+        "filhos": [
+          {
+            "tipo": "Malha",
+            "nome": "Degrau1",
+            "props": {
+              "pos": [
+                5,
+                0.5,
+                -4
+              ],
+              "tamanho": [
+                4,
+                1,
+                4
+              ],
+              "cor": "#b9825a",
+              "colisao": "fixa"
+            }
+          },
+          {
+            "tipo": "Malha",
+            "nome": "Degrau2",
+            "props": {
+              "pos": [
+                9,
+                1.25,
+                -7
+              ],
+              "tamanho": [
+                4,
+                2.5,
+                4
+              ],
+              "cor": "#a8744f",
+              "colisao": "fixa"
+            }
+          },
+          {
+            "tipo": "Malha",
+            "nome": "Rampa",
+            "props": {
+              "pos": [
+                -6,
+                0.6,
+                -5
+              ],
+              "tamanho": [
+                4,
+                0.4,
+                7
+              ],
+              "cor": "#8f98a8",
+              "colisao": "fixa",
+              "rot": [
+                14,
+                0,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "tipo": "No3D",
+        "nome": "Caixas",
+        "filhos": [
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa1",
+            "props": {
+              "pos": [
+                -4.0,
+                0.55,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          },
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa2",
+            "props": {
+              "pos": [
+                -2.95,
+                0.55,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          },
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa3",
+            "props": {
+              "pos": [
+                -1.9,
+                0.55,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          },
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa4",
+            "props": {
+              "pos": [
+                -4.0,
+                1.57,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          },
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa5",
+            "props": {
+              "pos": [
+                -2.95,
+                1.57,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          },
+          {
+            "tipo": "CorpoDinamico",
+            "nome": "Caixa6",
+            "props": {
+              "pos": [
+                -1.9,
+                1.57,
+                3
+              ]
+            },
+            "filhos": [
+              {
+                "tipo": "Malha",
+                "nome": "Forma",
+                "props": {
+                  "cor": "#c98a4b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tipo": "No3D",
+        "nome": "Moedas",
+        "filhos": [
+          {
+            "cena": "cenas/moeda.cena.json",
+            "nome": "Moeda1",
+            "props": {
+              "pos": [
+                5,
+                1.8,
+                -4
+              ]
+            },
+            "ligacoes": [
+              {
+                "sinal": "apanhada",
+                "para": "../../Pontos",
+                "metodo": "somar"
+              }
+            ]
+          },
+          {
+            "cena": "cenas/moeda.cena.json",
+            "nome": "Moeda2",
+            "props": {
+              "pos": [
+                9,
+                3.3,
+                -7
+              ]
+            },
+            "ligacoes": [
+              {
+                "sinal": "apanhada",
+                "para": "../../Pontos",
+                "metodo": "somar"
+              }
+            ]
+          },
+          {
+            "cena": "cenas/moeda.cena.json",
+            "nome": "Moeda3",
+            "props": {
+              "pos": [
+                -6,
+                2.4,
+                -7
+              ]
+            },
+            "ligacoes": [
+              {
+                "sinal": "apanhada",
+                "para": "../../Pontos",
+                "metodo": "somar"
+              }
+            ]
+          },
+          {
+            "cena": "cenas/moeda.cena.json",
+            "nome": "Moeda4",
+            "props": {
+              "pos": [
+                0,
+                0.9,
+                -8
+              ]
+            },
+            "ligacoes": [
+              {
+                "sinal": "apanhada",
+                "para": "../../Pontos",
+                "metodo": "somar"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tipo": "Personagem",
+        "nome": "Jogador",
+        "props": {
+          "pos": [
+            0,
+            0.1,
+            6
+          ]
+        },
+        "grupos": [
+          "jogador"
+        ],
+        "filhos": [
+          {
+            "tipo": "Modelo",
+            "nome": "Robo",
+            "props": {
+              "ficheiro": "recursos/robo.glb"
+            }
+          }
+        ]
+      },
+      {
+        "tipo": "Letreiro",
+        "nome": "Pontos",
+        "props": {
+          "texto": "Moedas",
+          "tamanho": 26
+        },
+        "guiao": {
+          "ficheiro": "guioes/pontos.js"
+        }
+      }
+    ]
+  }
+}

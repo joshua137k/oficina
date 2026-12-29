@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Mundo Voxel</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #080a14; touch-action: none; user-select: none; -webkit-user-select: none; }
+    body { background: linear-gradient(#8cc4f2, #26386a); }
+    #mira { position: fixed; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px; z-index: 4; pointer-events: none; display: none;
+            background: linear-gradient(#fff, #fff) center/2px 100% no-repeat, linear-gradient(#fff, #fff) center/100% 2px no-repeat; mix-blend-mode: difference; }
+    body.a-jogar #mira { display: block; }
+    #agua { position: fixed; inset: 0; z-index: 2; pointer-events: none; background: #1450a066; display: none; }
+    #nomes span { position: fixed; z-index: 3; transform: translate(-50%, -100%); background: #0009; color: #fff; padding: 2px 8px; border-radius: 8px; font: 600 12px system-ui, sans-serif; pointer-events: none; white-space: nowrap; }
+    /* no telemóvel os blocos ficam em cima, longe dos polegares */
+    body.toque .ui-canto.cima { top: 56px; }
+  </style>
+</head>
+<body>
+  <div id="agua"></div>
+  <div id="mira"></div>
+  <div id="nomes"></div>
+  <script type="module" src="jogo.js"></script>
+</body>
+</html>

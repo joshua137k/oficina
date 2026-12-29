@@ -1,0 +1,18 @@
+/* Peças de layout (personalizar.js). Usam as variáveis do estilo atual, por isso mudam com ele. */
+.ui-lay { box-sizing: border-box; min-width: 0; }
+.ui-lay-h { display: flex; flex-direction: row; align-items: center; }
+.ui-lay-v { display: flex; flex-direction: column; }
+.ui-lay-grelha { display: grid; }
+.ui-lay-painel {
+  color: var(--ui-painel-texto); background: var(--ui-painel);
+  border: var(--ui-painel-borda); border-radius: var(--ui-painel-raio);
+}
+.ui-lay-margem { display: block; }
+.ui-lay-espaco { flex: 1 1 auto; }
+.ui-lay-rotulo { color: inherit; font: 600 15px/1.35 var(--ui-letra); overflow-wrap: anywhere; }
+.ui-lay-rotulo.fraco { color: var(--ui-fraco); }
+.ui-lay-rotulo.grande { font-size: 24px; font-weight: 800; }
+.ui-lay-barra { position: relative; height: 12px; min-width: 60px; overflow: hidden; background: #ffffff1f; border-radius: 99px; }
+.ui-lay-barra > i { position: absolute; inset: 0; transform-origin: left; background: var(--ui-destaque); transition: transform .15s ease-out; }
+/* ecrã livre: só o espaço; o conteúdo manda */
+.ui-ecra.livre { background: transparent; }

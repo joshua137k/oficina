@@ -1,0 +1,55 @@
+/* Estilo «consola»: letra estreita, faixas cortadas em viés, menu em baixo.
+   Todas as regras começam por html[data-ui="consola"]: mexer aqui não estraga os outros estilos. */
+html[data-ui="consola"] { --ui-cartao: #ffffff12; --ui-cartao-borda: 1px solid #0000; --ui-cartao-raio: 0px; --ui-painel: #05060ae6; --ui-painel-borda: 0; --ui-painel-raio: 0px; }
+html[data-ui="consola"] { --ui-letra: "Bahnschrift SemiCondensed", Bahnschrift, "Roboto Condensed", sans-serif-condensed, "Ubuntu Condensed", "DejaVu Sans Condensed", "Arial Narrow", sans-serif; --ui-corte: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+html[data-ui="consola"] .ui-botao { text-transform: uppercase; letter-spacing: .08em; font-weight: 600; background: #0a0c12b8; border: 0; border-radius: 0; box-shadow: none; clip-path: var(--ui-corte); transition: background .1s, padding-left .12s; }
+html[data-ui="consola"] .ui-botao > .ui-icone:not(:only-child) { display: none; }
+html[data-ui="consola"] .ui-botao:hover { transform: none; background: #ffffff2e; }
+html[data-ui="consola"] .ui-botao.principal { background: var(--ui-destaque); color: var(--ui-tinta); box-shadow: none; }
+html[data-ui="consola"] .ui-botao.redondo { clip-path: none; border-radius: 0; transform: skewX(-9deg); }
+html[data-ui="consola"] .ui-botao.redondo .ui-icone { transform: skewX(9deg); }
+html[data-ui="consola"] .ui-ecra.titulo { background: linear-gradient(0deg, #05060ae6, #05060a00 58%), linear-gradient(90deg, #05060acc, #05060a00 55%); }
+html[data-ui="consola"] .ui-ecra.titulo > .ui-caixa { margin: auto 0 0; margin-left: clamp(6px, 5vw, 80px); padding-bottom: 3vh; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-cabeca h1 { font-size: clamp(38px, min(7vw, 13vh), 84px); line-height: .92; font-style: italic; font-weight: 700; letter-spacing: .01em; text-shadow: none; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-cabeca h1 em { color: var(--ui-destaque); text-shadow: none; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-cabeca p { color: #e8eaf0; text-shadow: 0 1px 3px #000; font-weight: 400; border-left: 4px solid var(--ui-destaque); padding-left: 10px; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-botoes { gap: 4px; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-botao { width: 82%; font-size: 1.2em; }
+html[data-ui="consola"] .ui-ecra.titulo .ui-botao.principal,
+html[data-ui="consola"] .ui-ecra.titulo .ui-botao:hover { width: 100%; padding-left: 28px; }
+html[data-ui="consola"] .ui-ecra.janela { background: #05060a99; }
+html[data-ui="consola"] .ui-ecra.janela > .ui-caixa { background: #0b0d14f2; border: 0; border-top: 4px solid var(--ui-destaque); border-radius: 0; box-shadow: 0 30px 80px #000c; }
+html[data-ui="consola"] .ui-cabeca h1 { text-transform: uppercase; font-style: italic; letter-spacing: .06em; }
+html[data-ui="consola"] .ui-ecra.janela .ui-cabeca { text-align: left; }
+html[data-ui="consola"] .ui-ecra.janela .ui-botoes { gap: 4px; }
+html[data-ui="consola"] .ui-ecra.janela .ui-botao { background: #ffffff12; justify-content: flex-start; }
+html[data-ui="consola"] .ui-ecra.janela .ui-botao.principal { background: var(--ui-destaque); }
+html[data-ui="consola"] .ui-simbolo { border-radius: 0; box-shadow: none; transform: skewX(-9deg); }
+html[data-ui="consola"] .ui-dados div,
+html[data-ui="consola"] .ui-escolha,
+html[data-ui="consola"] .ui-escolha button,
+html[data-ui="consola"] .ui-campo input[type="text"],
+html[data-ui="consola"] kbd.ui-tecla { border-radius: 0; }
+html[data-ui="consola"] .ui-dados b { font-size: 30px; font-style: italic; }
+html[data-ui="consola"] .ui-pastilha,
+html[data-ui="consola"] .ui-vidas { background: linear-gradient(90deg, #05060ad9, #05060a66); border: 0; border-left: 4px solid var(--ui-cor, var(--ui-destaque)); border-radius: 0; box-shadow: none; clip-path: var(--ui-corte); padding-right: 28px; }
+html[data-ui="consola"] .ui-pastilha > .ui-bolha { background: none; color: var(--ui-cor, var(--ui-destaque)); }
+html[data-ui="consola"] .ui-pastilha b { font-size: 20px; font-style: italic; }
+html[data-ui="consola"] .ui-ecra.janela .ui-simbolo { align-self: flex-start; }
+html[data-ui="consola"] .ui-ecra.janela .ui-dados { justify-content: flex-start; }
+html[data-ui="consola"] .ui-dica,
+html[data-ui="consola"] .ui-itens,
+html[data-ui="consola"] .ui-moldura,
+html[data-ui="consola"] .ui-barra { background: #05060acc; border: 0; border-radius: 0; }
+html[data-ui="consola"] .ui-barra i,
+html[data-ui="consola"] .ui-itens button { border-radius: 0; }
+html[data-ui="consola"] .ui-aviso { background: #05060ae6; border: 0; border-left: 4px solid var(--ui-destaque); border-radius: 0; text-transform: uppercase; }
+html[data-ui="consola"] .ui-anuncio h2 { font-style: italic; text-shadow: 0 4px 20px #000; }
+@media (max-height: 520px) {
+  html[data-ui="consola"] .ui-ecra.titulo .ui-cabeca h1 { font-size: 38px; }
+  html[data-ui="consola"] .ui-ecra.titulo .ui-botao { font-size: 1.05em; min-height: 34px; }
+}
+@media (max-width: 620px) {
+  html[data-ui="consola"] .ui-ecra.titulo { background: #05060ab8; }
+  html[data-ui="consola"] .ui-ecra.titulo > .ui-caixa { margin: auto; }
+}

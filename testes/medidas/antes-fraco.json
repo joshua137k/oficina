@@ -1,0 +1,56 @@
+{
+ "ilha": {
+  "arranque": 1179,
+  "niveis": {
+   "baixa": {
+    "js": 0.30000000004656613,
+    "quadro": 257.4000000000815,
+    "triangulos": 135304,
+    "chamadas": 22
+   },
+   "normal": {
+    "js": 0.27499999990686774,
+    "quadro": 264.7499999999418,
+    "triangulos": 135304,
+    "chamadas": 22
+   }
+  },
+  "erros": 0
+ },
+ "habitat": {
+  "arranque": 2546,
+  "niveis": {
+   "baixa": {
+    "js": 0.9750000000349246,
+    "quadro": 366.25,
+    "triangulos": 379599,
+    "chamadas": 42
+   },
+   "normal": {
+    "js": 0.875,
+    "quadro": 347.45000000001164,
+    "triangulos": 377918,
+    "chamadas": 42
+   }
+  },
+  "erros": 0
+ },
+ "floresta": {
+  "arranque": 602,
+  "niveis": {
+   "baixa": {
+    "js": 0.15000000008149073,
+    "quadro": 482.25,
+    "triangulos": 2161024,
+    "chamadas": 7
+   },
+   "normal": {
+    "js": 0.10000000009313226,
+    "quadro": 482.8499999999767,
+    "triangulos": 2161024,
+    "chamadas": 7
+   }
+  },
+  "erros": 0
+ }
+}

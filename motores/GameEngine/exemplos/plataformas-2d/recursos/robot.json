@@ -1,0 +1,44 @@
+{
+ "largura": 92,
+ "altura": 128,
+ "apoio": [
+  0.5,
+  0.92799
+ ],
+ "pixelsPorUnidade": 64.6826,
+ "direcoes": [
+  330,
+  210
+ ],
+ "animacoes": {
+  "parado": {
+   "quadros": 8,
+   "fps": 4,
+   "ciclo": true,
+   "linhas": [
+    0,
+    1
+   ]
+  },
+  "andar": {
+   "quadros": 10,
+   "fps": 12.5,
+   "ciclo": true,
+   "linhas": [
+    2,
+    3
+   ]
+  },
+  "saltar": {
+   "quadros": 5,
+   "fps": 8.333,
+   "ciclo": false,
+   "linhas": [
+    4,
+    5
+   ]
+  }
+ },
+ "imagem": "robot.png",
+ "normais": "robot_normais.png"
+}

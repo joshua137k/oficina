@@ -1,0 +1,39 @@
+/* ---------- campos ---------- */
+.ui-campo { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 36px; font-weight: 600; }
+.ui-campo > span:first-child { color: var(--ui-fraco); flex: none; }
+.ui-campo input[type="text"] {
+  flex: 1; min-width: 0; max-width: 240px; padding: 8px 12px; font: 600 14px var(--ui-letra); color: var(--ui-texto);
+  background: #0006; border: 1px solid var(--ui-linha); border-radius: 10px; user-select: text; -webkit-user-select: text;
+}
+.ui-campo input[type="text"]:focus { border-color: var(--ui-destaque); outline: none; }
+.ui-deslizador { display: flex; align-items: center; gap: 10px; }
+.ui-deslizador input { -webkit-appearance: none; appearance: none; width: 150px; height: 8px; margin: 0; border-radius: 4px; background: linear-gradient(90deg, var(--ui-destaque) var(--p, 50%), #ffffff22 var(--p, 50%)); }
+.ui-deslizador input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0008; cursor: pointer; }
+.ui-deslizador output { width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.ui-deslizador-extremo { color: var(--ui-fraco); font-size: 11px; white-space: nowrap; }
+.ui-interruptor { width: 52px; height: 30px; padding: 3px; border: 0; border-radius: 15px; background: #ffffff26; cursor: pointer; }
+.ui-interruptor i { display: block; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px #0006; transition: transform .14s ease-out; }
+.ui-interruptor[aria-checked="true"] { background: var(--ui-destaque); }
+.ui-interruptor[aria-checked="true"] i { transform: translateX(22px); }
+.ui-escolha { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: #0006; border: 1px solid var(--ui-linha); border-radius: 12px; }
+.ui-escolha button { flex: 1; padding: 6px 12px; font: 700 13px var(--ui-letra); color: var(--ui-fraco); background: none; border: 0; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.ui-escolha.grelha { display: grid; grid-template-columns: repeat(3, 1fr); }
+.ui-escolha button:hover { color: var(--ui-texto); }
+.ui-escolha button[aria-pressed="true"] { color: var(--ui-tinta); background: var(--ui-destaque); }
+.ui-comandos { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; align-items: center; margin: 0; font-size: 13px; }
+.ui-comandos dt { display: flex; gap: 4px; justify-content: flex-end; }
+.ui-comandos dd { margin: 0; color: var(--ui-fraco); }
+kbd.ui-tecla { display: inline-block; min-width: 24px; padding: 2px 7px; font: 700 12px var(--ui-letra); text-align: center; color: var(--ui-texto); background: #ffffff1c; border: 1px solid #ffffff40; border-bottom-width: 3px; border-radius: 6px; }
+.ui-dados { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.ui-dados div { min-width: 104px; padding: 10px 14px; text-align: center; background: #0005; border-radius: 12px; }
+.ui-dados small { display: block; color: var(--ui-fraco); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.ui-dados b { font-size: 22px; font-variant-numeric: tabular-nums; }
+
+/* ---------- mudar teclas ---------- */
+.ui-teclas { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 18px; align-items: center; text-align: left; }
+.ui-teclas > div { display: flex; gap: 6px; }
+.ui-teclas > small { color: var(--ui-fraco); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.ui-teclas > b { padding-top: 6px; }
+.ui-teclas > p { grid-column: 1 / -1; margin: 4px 0 0; min-height: 1.4em; font-size: 13px; color: var(--ui-destaque); }
+.ui-raiz .ui-teclas .ui-lugar-de-tecla { min-width: 92px; min-height: 32px; padding: 2px 8px; }
+.ui-teclas .ui-lugar-de-tecla kbd { padding: 1px 7px; color: inherit; }

@@ -1,0 +1,12 @@
+// Ponto de entrada do motor: import { criarJogo } from "./motor/index.js";
+export { criarJogo } from "./core/jogo.js";
+export { calculo, criarCalculo } from "./gpu/calculo.js";
+export { lingua, t } from "./core/lingua.js";
+export * as mat from "./core/mat.js";
+export { Folha } from "./r2d/folha.js";
+export { Mapa } from "./r2d/mapa.js";
+export { Desenho2D } from "./r2d/desenho2d.js";
+export { Desenho3D } from "./r3d/desenho3d.js";
+export { carregarGltf } from "./r3d/gltf.js";
+export { lerObj, carregarObj } from "./r3d/obj.js";
+export { criarInterface, ESTILOS } from "./ui/index.js";

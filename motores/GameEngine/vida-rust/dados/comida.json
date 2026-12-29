@@ -1,0 +1,9 @@
+{
+"erva": {"nome":"Erva","azoto":0.02,"energia":9.5,"agua":0.72},
+"folhas": {"nome":"Folhas e rebentos","azoto":0.015,"energia":8.5,"agua":0.62},
+"frutos": {"nome":"Frutos e sementes","azoto":0.012,"energia":14.5,"agua":0.45},
+"insetos": {"nome":"Insetos e minhocas","azoto":0.1,"energia":17,"agua":0.7},
+"algas": {"nome":"Algas e plâncton","azoto":0.04,"energia":10,"agua":0.9},
+"carne": {"nome":"Carne","azoto":0.1,"energia":18,"agua":0.7},
+"mana": {"nome":"Mana (ficção)","azoto":0,"energia":20,"agua":0}
+}

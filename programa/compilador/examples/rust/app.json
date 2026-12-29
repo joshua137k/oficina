@@ -1,0 +1,9 @@
+{
+  "name": "Rust Demo",
+  "id": "pt.exemplo.rustdemo",
+  "version": "1.0.0",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "permissions": [],
+  "window": { "width": 420, "height": 720 }
+}

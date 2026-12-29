@@ -1,0 +1,1 @@
+Prettier 3.10.3 (MIT), sem mudanças: standalone.mjs e as extensões babel e estree. Usado por ../../legivel.mjs. Atualizar: npm pack prettier@3.

@@ -1,0 +1,8 @@
+{
+  "id": "pt.exemplo.qualidade",
+  "name": "Qualidade",
+  "version": "0.1.0",
+  "orientation": "landscape",
+  "background_color": "#080a14",
+  "fullscreen": true
+}

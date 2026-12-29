@@ -1,0 +1,8 @@
+{
+  "id": "pt.exemplo.ID_DA_APP",
+  "name": "NOME_DA_APP",
+  "version": "0.1.0",
+  "permissions": ["sqlite"],
+  "background_color": "#16181c",
+  "window": { "width": 1180, "height": 760 }
+}

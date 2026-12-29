@@ -1,0 +1,13 @@
+{
+  "formato": 1,
+  "raiz": {
+    "tipo": "Area",
+    "nome": "Moeda",
+    "props": { "forma": "bola", "tamanho": [1, 1, 1] },
+    "grupos": ["moedas"],
+    "guiao": { "ficheiro": "guioes/moeda.js" },
+    "filhos": [
+      { "tipo": "Malha", "nome": "Disco", "props": { "forma": "cilindro", "tamanho": [0.6, 0.1, 0.6], "rot": [90, 0, 0], "cor": "#ffc83d", "brilho": 0.8, "emissivo": 0.25 } }
+    ]
+  }
+}

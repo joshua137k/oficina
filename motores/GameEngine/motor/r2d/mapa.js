@@ -1,0 +1,105 @@
+// Mapa de mosaicos escrito em texto: cada letra é um mosaico. A primeira linha é o topo.
+
+export class Mapa {
+  /**
+   * new Mapa({ linhas: ["....o..", "..###..", "#######"], tamanho: 1,
+   *            mosaicos: { "#": { textura, quadro, solido: true, sombra: true, cor } } })
+   * O canto de baixo à esquerda fica em (0, 0). Letras sem mosaico servem de marcas: mapa.marcas("o").
+   */
+  constructor({ linhas, mosaicos, tamanho = 1 }) {
+    this.linhas = linhas;
+    this.mosaicos = mosaicos;
+    this.tamanho = tamanho;
+    this.colunas = Math.max(...linhas.map((l) => l.length));
+    this.filas = linhas.length;
+    this.largura = this.colunas * tamanho;
+    this.altura = this.filas * tamanho;
+    this._solidos = this._juntar((m) => m.solido);
+    this._sombras = this._juntar((m) => m.sombra);
+  }
+
+  _letra(c, f) {
+    return this.linhas[this.filas - 1 - f]?.[c];
+  }
+  centro(c, f) {
+    return [(c + 0.5) * this.tamanho, (f + 0.5) * this.tamanho];
+  }
+
+  /** Centros de todas as casas com esta letra. */
+  marcas(letra) {
+    const r = [];
+    for (let f = 0; f < this.filas; f++)
+      for (let c = 0; c < this.colunas; c++)
+        if (this._letra(c, f) === letra) r.push(this.centro(c, f));
+    return r;
+  }
+
+  // junta mosaicos seguidos na mesma fila num só retângulo (menos corpos e menos arestas de sombra)
+  _juntar(filtro) {
+    const r = [];
+    for (let f = 0; f < this.filas; f++) {
+      let inicio = -1;
+      for (let c = 0; c <= this.colunas; c++) {
+        const m = this.mosaicos[this._letra(c, f)];
+        if (m && filtro(m)) {
+          if (inicio < 0) inicio = c;
+        } else if (inicio >= 0) {
+          const l = (c - inicio) * this.tamanho;
+          r.push({
+            x: inicio * this.tamanho + l / 2,
+            y: (f + 0.5) * this.tamanho,
+            l,
+            a: this.tamanho,
+          });
+          inicio = -1;
+        }
+      }
+    }
+    return r;
+  }
+
+  /** Cria os corpos fixos dos mosaicos sólidos. */
+  criarFisica(fisica, opcoes = {}) {
+    return this._solidos.map((r) =>
+      fisica.criar({
+        tipo: "fixo",
+        pos: [r.x, r.y],
+        tamanho: [r.l, r.a],
+        dados: { tipo: "mapa" },
+        ...opcoes,
+      }),
+    );
+  }
+
+  /** Desenha só o que está à vista e regista as sombras. */
+  desenhar(desenho, camada = 0) {
+    const t = this.tamanho;
+    const c = desenho.camara;
+    const [ml, ma] = desenho.meiaVista();
+    const c0 = Math.max(0, Math.floor((c.x - ml) / t));
+    const c1 = Math.min(this.colunas - 1, Math.floor((c.x + ml) / t));
+    const f0 = Math.max(0, Math.floor((c.y - ma) / t));
+    const f1 = Math.min(this.filas - 1, Math.floor((c.y + ma) / t));
+    for (let f = f0; f <= f1; f++)
+      for (let k = c0; k <= c1; k++) {
+        const m = this.mosaicos[this._letra(k, f)];
+        if (m)
+          desenho.sprite(m.textura ?? desenho.branco, (k + 0.5) * t, (f + 0.5) * t, t, t, {
+            quadro: m.quadro,
+            cor: m.cor,
+            camada,
+          });
+      }
+    const margem = 8;
+    for (const r of this._sombras) {
+      if (
+        r.x + r.l / 2 < c.x - ml - margem ||
+        r.x - r.l / 2 > c.x + ml + margem ||
+        r.y < c.y - ma - margem ||
+        r.y > c.y + ma + margem
+      )
+        continue;
+      desenho.oclusor(r.x, r.y, r.l, r.a);
+    }
+  }
+}

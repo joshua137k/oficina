@@ -1,0 +1,8 @@
+{
+  "cenaPrincipal": "cenas/principal.cena.json",
+  "fisica": "jogo",
+  "gravidade": [0, -20, 0],
+  "resolucao": 1.5,
+  "toque": { "alavanca": true, "botoes": [{ "nome": "saltar", "icone": "saltar" }] },
+  "entradas": { "correr": ["ShiftLeft", "pad10"] }
+}

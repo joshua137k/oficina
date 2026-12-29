@@ -1,0 +1,12 @@
+/* Caixa de conversa. As cores vêm de --ui-painel*, que cada estilo define. */
+.ui-ecra.dialogo { background: linear-gradient(#0000 55%, #0009); }
+.ui-ecra.dialogo > .ui-caixa { margin: auto auto 0; width: min(720px, 100%); }
+.ui-dialogo {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; cursor: pointer;
+  color: var(--ui-painel-texto); background: var(--ui-painel); border: var(--ui-painel-borda); border-radius: var(--ui-painel-raio); box-shadow: 0 14px 40px #000a;
+}
+.ui-dialogo .ui-quem { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ui-painel-realce); }
+.ui-dialogo .ui-quem[hidden] { display: none; }
+.ui-dialogo .ui-fala { margin: 0; min-height: 2.7em; font-weight: 500; font-size: 1.1em; }
+.ui-ecra .ui-dialogo .ui-botoes { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.ui-ecra .ui-dialogo .ui-botao { min-height: 36px; padding: 4px 18px; font-size: .95em; }

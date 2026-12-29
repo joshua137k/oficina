@@ -1,0 +1,1107 @@
+#!/usr/bin/env python3
+"""AppBuilder — HTML/CSS/JS -> Windows (.exe), Linux (binário), Android (.apk).
+
+Uso (dentro da pasta de um projeto com app.json):
+    appbuilder                 menu interativo
+    appbuilder serve           testar no browser (HTTP 8765 + HTTPS 8443)
+    appbuilder windows|linux|android|all
+    appbuilder new <nome>      criar projeto a partir do exemplo
+    appbuilder doctor          verificar toolchains
+    appbuilder publish         publicar atualização OTA (app com "ota": true)
+    appbuilder ota-serve       servir as atualizações (--install = serviço)
+Opções: -C <pasta>  --no-share  --share  --port N
+"""
+import argparse
+import base64
+import hashlib
+import http.server
+import json
+import mimetypes
+import os
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import zipfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(os.path.realpath(__file__)).parent.parent
+sys.path.insert(0, str(ROOT / "lib"))
+
+HOME = Path.home()
+WINDOWS = os.name == "nt"      # a Oficina também corre este ficheiro no PC de cada um (pasta aqui/)
+EXE = ".exe" if WINDOWS else ""
+STATE = Path(os.environ.get("APPBUILDER_CASA") or HOME / ".appbuilder")
+TOOLS = STATE / "tools"
+CERTS = STATE / "certs"
+GO_BIN = TOOLS / "go" / "bin"
+GRADLE = TOOLS / "gradle-8.7" / "bin" / ("gradle.bat" if WINDOWS else "gradle")
+CARGO_HOME = TOOLS / "rust" / "cargo"
+RUSTUP_HOME = TOOLS / "rust" / "rustup"
+SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or HOME / "android-sdk")
+
+SHELL_API = 6          # sobe quando a ponte nativa muda de forma incompatível
+OTA_DIR = ROOT / "ota"
+OTA_PORT = 8780
+ID_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+PERMISSIONS = {
+    "notifications": ['<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'],
+    "camera": ['<uses-permission android:name="android.permission.CAMERA" />',
+               '<uses-feature android:name="android.hardware.camera" android:required="false" />'],
+    "microphone": ['<uses-permission android:name="android.permission.RECORD_AUDIO" />'],
+    "location": ['<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+                 '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />'],
+    "sensors": ['<uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />'],
+    "bluetooth": ['<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+                  '<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />',
+                  '<uses-feature android:name="android.hardware.bluetooth" android:required="false" />'],
+    "vibrate": [],
+    "native": [],  # módulos nativos (pasta nativo/): só Windows e Linux
+    "sqlite": [],
+    "sync": [],  # AppBridge.sync (core/sync.js); no Android junta o leitor de QR
+    "schedule": ['<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />',
+                 '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
+                 '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'],
+}
+SKIP_DIRS = {"build", "dist", ".git", "node_modules", ".appbuilder", "backoffice", "modulos", "nativo"}
+SKIP_FILES = {"app.json"}
+SECRET_RE = re.compile(r"^(\.env.*|id_rsa.*|.*\.(pem|key|jks|p12|pfx))$", re.I)
+
+tty = sys.stdout.isatty()
+def c(code, s): return f"\033[{code}m{s}\033[0m" if tty else s
+def info(s): print(c("36", "•"), s)
+def ok(s): print(c("32", "✓"), s)
+def warn(s): print(c("33", "!"), s)
+def die(s, code=1):
+    print(c("31", "✗"), s, file=sys.stderr)
+    sys.exit(code)
+
+
+# ───────────────────────── projeto ─────────────────────────
+
+def load_project(path):
+    proj = Path(path).resolve()
+    f = proj / "app.json"
+    if not f.exists():
+        die(f"Não há app.json em {proj}\n  Crie um projeto com:  appbuilder new <nome>")
+    try:
+        cfg = json.loads(f.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        die(f"app.json inválido: {e}")
+    for k in ("name", "id", "version"):
+        if not cfg.get(k):
+            die(f"app.json: falta o campo '{k}'")
+    if not ID_RE.match(cfg["id"]):
+        die("app.json: 'id' tem de ser tipo pt.exemplo.minhaapp (minúsculas, dígitos, _ e pontos)")
+    if not re.match(r"^\d+\.\d+\.\d+$", cfg["version"]):
+        die("app.json: 'version' tem de ser X.Y.Z")
+    vc = cfg.get("version_code")
+    if vc is not None and vc != "auto" and not (isinstance(vc, int) and not isinstance(vc, bool) and 1 <= vc <= 2_100_000_000):
+        die('app.json: "version_code" tem de ser um inteiro entre 1 e 2100000000, ou "auto"')
+    unknown = set(cfg.get("permissions", [])) - set(PERMISSIONS)
+    if unknown:
+        die(f"app.json: permissões desconhecidas {sorted(unknown)}; válidas: {sorted(PERMISSIONS)}")
+    cfg.setdefault("orientation", "auto")
+    cfg.setdefault("permissions", [])
+    if "sync" in cfg["permissions"] and "sqlite" not in cfg["permissions"]:
+        cfg["permissions"].append("sqlite")
+    check_native(proj, cfg)
+    cfg.setdefault("background_color", "#ffffff")
+    # fullscreen: esconde as barras de sistema (Android) e a moldura da janela (Windows/Linux)
+    cfg["fullscreen"] = cfg.get("fullscreen", False) is True
+    # titlebar "custom": Windows/Linux sem barra do sistema (o Android e o browser ignoram). Vai no app.json embutido.
+    if cfg.get("titlebar") not in (None, "custom"):
+        die('app.json: "titlebar" só aceita "custom" (ou tira o campo)')
+    # Windows/Linux: os dois vêm ligados; false desliga
+    for k in ("single_instance", "remember_window"):
+        if k in cfg and not isinstance(cfg[k], bool):
+            die(f'app.json: "{k}" tem de ser true ou false')
+    # nomes que a app já teve: os dados do Windows/Linux de versões antigas estão numa pasta com o nome (datadir.go)
+    pn = cfg.get("previous_names", [])
+    if not isinstance(pn, list) or not all(isinstance(n, str) and n.strip() for n in pn):
+        die('app.json: "previous_names" tem de ser uma lista de nomes, ex.: ["Nome Antigo"]')
+    if cfg.get("background_service") and not cfg.get("server_ws"):
+        warn("background_service ligado mas 'server_ws' vazio: o serviço não arranca")
+    if not (proj / "index.html").exists():
+        die(f"Falta index.html em {proj}")
+    return proj, cfg
+
+
+def slug(name):
+    """Nome de ficheiro: sem acentos («Máquinas» -> Maquinas) e só com letras, números, ponto, _ e -."""
+    name = unicodedata.normalize("NFKD", name)
+    name = "".join(ch for ch in name if not unicodedata.combining(ch))
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "app"
+
+
+def version_code(v, override=None):
+    """versionCode do Android. Por defeito vem da version (X.Y.Z -> X*1000000+Y*1000+Z).
+    app.json "version_code": um inteiro (1 a 2100000000) ou "auto" (minutos desde 1970: sobe a cada compilação)."""
+    if override == "auto":
+        return int(time.time() // 60)
+    if override is not None:
+        return int(override)
+    a, b, c_ = (int(x) for x in v.split("."))
+    return a * 1_000_000 + b * 1_000 + c_
+
+
+def make_png(path, size=512, rgb=(56, 189, 248)):
+    raw = b"".join(b"\x00" + bytes(rgb) * size for _ in range(size))
+    def chunk(t, d):
+        body = t + d
+        return struct.pack(">I", len(d)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    Path(path).write_bytes(png)
+
+
+BRIDGE_TAG = '<script src="/ab-runtime/bridge.js"></script>'
+RELOAD_TAG = '<script src="/ab-runtime/reload.js"></script>'
+
+def inject(html, extra=""):
+    if "ab-runtime/bridge.js" in html:
+        return html
+    tags = BRIDGE_TAG + extra
+    m = re.search(r"<head[^>]*>", html, re.I)
+    if m:
+        return html[:m.end()] + tags + html[m.end():]
+    return tags + html
+
+
+def rust_env(cfg):
+    return {
+        "CARGO_HOME": str(CARGO_HOME), "RUSTUP_HOME": str(RUSTUP_HOME),
+        "PATH": f"{CARGO_HOME}/bin:{os.environ['PATH']}",
+        "CARGO_TARGET_DIR": str(STATE / "cargo-target" / cfg["id"]),
+        "CARGO_INCREMENTAL": "0",
+    }
+
+
+def wbg_binary(version, env):
+    """wasm-bindgen-cli tem de ter a MESMA versão da crate; instala-se a pedido (uma vez por versão)."""
+    root = TOOLS / "wbg" / version
+    exe = root / "bin" / "wasm-bindgen"
+    if not exe.exists():
+        info(f"a instalar wasm-bindgen-cli {version} (uma vez, demora uns minutos)")
+        e = dict(env)
+        e["CARGO_TARGET_DIR"] = str(STATE / "cargo-target" / "_wbg-install")
+        run([str(CARGO_HOME / "bin" / "cargo"), "install", "wasm-bindgen-cli", "--version", version,
+             "--locked", "--root", str(root)], STATE, e, "cargo install wasm-bindgen-cli")
+    return exe
+
+
+MODULE_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def wasm_crates(proj):
+    """[(nome, pasta)]: backoffice/ e modulos/<nome>/ (cada pasta com Cargo.toml é uma crate Rust → WebAssembly).
+    Na app usa-se  await AppBridge.module("<nome>").
+    WebAssembly já compilado (C, Zig, Go, AssemblyScript...) não precisa disto: põe o .wasm em qualquer pasta
+    da app e carrega-o com AppBridge.wasm(url, imports)."""
+    out = []
+    if (proj / "backoffice" / "Cargo.toml").exists():
+        out.append(("backoffice", proj / "backoffice"))
+    mods = proj / "modulos"
+    if mods.is_dir():
+        for d in sorted(mods.iterdir()):
+            if d.is_dir() and (d / "Cargo.toml").exists():
+                if not MODULE_RE.match(d.name) or d.name in ("backoffice", "bridge", "reload"):
+                    die(f"modulos/{d.name}: o nome tem de ser minúsculas, dígitos e _ (começa por letra) "
+                        "e não pode ser backoffice, bridge ou reload")
+                out.append((d.name, d))
+    return out
+
+
+def find_wasm_opt():
+    cand = TOOLS / "binaryen" / "bin" / "wasm-opt"
+    return str(cand) if cand.exists() else shutil.which("wasm-opt")
+
+
+def build_wasm_crate(proj, cfg, name, crate):
+    """cargo → wasm-bindgen → wasm-opt (se existir). Resultado: build/<destino>/<nome>.js e <nome>_bg.wasm."""
+    cargo = CARGO_HOME / "bin" / "cargo"
+    if not cargo.exists():
+        die(f"Rust não encontrado em {cargo}  (appbuilder doctor)")
+    env = rust_env(cfg)
+    if name != "backoffice":
+        env["CARGO_TARGET_DIR"] = f"{env['CARGO_TARGET_DIR']}--{name}"   # cada módulo tem a sua pasta de compilação
+    run([str(cargo), "build", "--release", "--target", "wasm32-unknown-unknown"], crate, env,
+        f"cargo build ({name} → WebAssembly)")
+    rel = Path(env["CARGO_TARGET_DIR"]) / "wasm32-unknown-unknown" / "release"
+    wasms = sorted(rel.glob("*.wasm"))
+    if len(wasms) != 1:
+        die(f"{name}: esperava 1 ficheiro .wasm (a crate tem de ser crate-type = [\"cdylib\"])")
+    lock = crate / "Cargo.lock"
+    m = re.search(r'name = "wasm-bindgen"\nversion = "([^"]+)"', lock.read_text()) if lock.exists() else None
+    if not m:
+        die(f"{name}: a crate tem de depender de wasm-bindgen (e ter Cargo.lock)")
+    wbg = wbg_binary(m.group(1), env)
+    out = proj / "build" / ("backoffice" if name == "backoffice" else f"modulo-{name}")
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    run([str(wbg), "--target", "web", "--out-dir", str(out), "--out-name", name, str(wasms[0])],
+        proj, env, f"wasm-bindgen ({name})")
+    level = cfg.get("wasm_opt", "O3")      # app.json: "wasm_opt": "Oz" (menor) | "O3" (mais rápido) | false
+    opt = find_wasm_opt() if level else None
+    if opt:
+        f = out / f"{name}_bg.wasm"
+        tmp = out / f"{name}_opt.wasm"
+        before = f.stat().st_size
+        # "-all" liga também a secção de imports compacta, que o WebView2 e o WebView do Android ainda não entendem
+        r = subprocess.run([opt, f"-{level}", "-all", "--disable-compact-imports", str(f), "-o", str(tmp)], capture_output=True, text=True)
+        if r.returncode == 0 and tmp.exists():
+            tmp.replace(f)
+            info(f"wasm-opt -{level} ({name}): {before // 1024} KB → {f.stat().st_size // 1024} KB")
+        else:
+            warn(f"wasm-opt falhou em {name}; uso o .wasm sem otimizar: {(r.stderr or r.stdout).strip()[:200]}")
+            tmp.unlink(missing_ok=True)
+    return out
+
+
+def build_backoffice(proj, cfg):
+    """Compila todas as crates Rust da app. Devolve {nome: pasta do resultado} (vazio se não houver nenhuma)."""
+    return {name: build_wasm_crate(proj, cfg, name, crate) for name, crate in wasm_crates(proj)}
+
+
+def stage_www(proj, dest, cfg=None):
+    """Copia os ativos web para dest, injeta o bridge.js em todos os .html."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    def ignore(d, names):
+        # segredos (.env, chaves, certificados) nunca entram numa app distribuída, em nenhuma pasta
+        return [n for n in names if SECRET_RE.match(n) or (n in SKIP_DIRS and Path(d) == proj) or (Path(d) == proj and n in SKIP_FILES)]
+    shutil.copytree(proj, dest, ignore=ignore)
+    bd = dest / "ab-runtime"
+    bd.mkdir(exist_ok=True)
+    for name, out in (build_backoffice(proj, cfg) if cfg else {}).items():
+        shutil.copytree(out, bd / name)
+    shutil.copy(ROOT / "core" / "bridge.js", bd / "bridge.js")
+    if cfg and "sync" in cfg["permissions"]:
+        with open(bd / "bridge.js", "a", encoding="utf-8") as fh:
+            fh.write("\n" + (ROOT / "core" / "sync.js").read_text(encoding="utf-8"))
+    for h in dest.rglob("*.html"):
+        h.write_text(inject(h.read_text(encoding="utf-8")), encoding="utf-8")
+    if not (dest / "icon.png").exists():
+        make_png(dest / "icon.png")
+
+
+def render(path, mapping):
+    t = path.read_text(encoding="utf-8")
+    for k, v in mapping.items():
+        t = t.replace("{{" + k + "}}", v)
+    path.write_text(t, encoding="utf-8")
+
+
+def xml_escape(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+# ───────────────────────── rede / servidor de teste ─────────────────────────
+
+def local_ips():
+    out = []
+    try:
+        txt = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True).stdout
+        for line in txt.splitlines():
+            p = line.split()
+            iface, addr = p[1], p[3].split("/")[0]
+            if iface == "lo" or iface.startswith(("docker", "br-", "veth")):
+                continue
+            out.append((iface, addr))
+    except Exception:
+        pass
+    return out
+
+
+def label(addr):
+    return "tailscale" if addr.startswith("100.") else "LAN"
+
+
+def ensure_certs():
+    CERTS.mkdir(parents=True, exist_ok=True)
+    cert, key = CERTS / "cert.pem", CERTS / "key.pem"
+    if not (cert.exists() and key.exists()):
+        sans = ["DNS:localhost", "IP:127.0.0.1"] + [f"IP:{a}" for _, a in local_ips()]
+        host = socket.gethostname()
+        sans.append(f"DNS:{host}")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825",
+                        "-keyout", str(key), "-out", str(cert), "-subj", "/CN=appbuilder",
+                        "-addext", "subjectAltName=" + ",".join(sans)],
+                       check=True, capture_output=True)
+        key.chmod(0o600)
+    return cert, key
+
+
+def project_mtime(proj):
+    m = 0.0
+    for d, dirs, files in os.walk(proj):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for f in files:
+            try:
+                m = max(m, os.stat(os.path.join(d, f)).st_mtime)
+            except OSError:
+                pass
+    return m
+
+
+def make_handler(proj, wasm_dirs=None):
+    class H(http.server.BaseHTTPRequestHandler):
+        server_version = "AppBuilder"
+
+        def log_message(self, fmt, *a):
+            if os.environ.get("APPBUILDER_VERBOSE"):
+                sys.stderr.write("  " + fmt % a + "\n")
+
+        def _send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        do_HEAD = lambda self: self.do_GET()
+
+        def do_GET(self):
+            path = self.path.split("?", 1)[0].split("#", 1)[0]
+            from urllib.parse import unquote
+            path = unquote(path)
+            if path == "/ab-runtime/bridge.js":
+                return self._send(200, (ROOT / "core" / "bridge.js").read_bytes(), "text/javascript; charset=utf-8")
+            if path == "/ab-runtime/reload.js":
+                return self._send(200, (ROOT / "core" / "reload.js").read_bytes(), "text/javascript; charset=utf-8")
+            if path == "/ab-runtime/mtime":
+                return self._send(200, json.dumps({"mtime": project_mtime(proj)}).encode(), "application/json")
+            rel = path.lstrip("/") or "index.html"
+            seg = rel.split("/", 2)
+            if wasm_dirs and seg[0] == "ab-runtime" and len(seg) == 3 and seg[1] in wasm_dirs:
+                bo_dir = wasm_dirs[seg[1]]
+                f = (bo_dir / seg[2]).resolve()
+                if f.is_file() and str(f).startswith(str(bo_dir.resolve())):
+                    ct = "application/wasm" if f.suffix == ".wasm" else "text/javascript; charset=utf-8"
+                    return self._send(200, f.read_bytes(), ct)
+                return self._send(404, b"not found", "text/plain")
+            f = (proj / rel).resolve()
+            if f.is_dir():
+                f = f / "index.html"
+            parts = f.relative_to(proj).parts if str(f).startswith(str(proj)) else None
+            if parts is None or (parts and parts[0] in SKIP_DIRS) or f.name == "app.json" or not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            data = f.read_bytes()
+            ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            if f.suffix == ".js": ctype = "text/javascript"
+            if f.suffix == ".wasm": ctype = "application/wasm"
+            if f.suffix == ".html":
+                data = inject(data.decode("utf-8"), RELOAD_TAG).encode("utf-8")
+                ctype = "text/html"
+            if ctype.startswith("text/") or ctype in ("application/json",):
+                ctype += "; charset=utf-8"
+            self._send(200, data, ctype)
+    return H
+
+
+def cmd_serve(proj, cfg, args):
+    handler = make_handler(proj, build_backoffice(proj, cfg))
+    http.server.ThreadingHTTPServer.allow_reuse_address = True
+    servers = []
+
+    def bind(port):
+        for p in range(port, port + 30):  # a porta pedida pode estar ocupada
+            try:
+                return p, http.server.ThreadingHTTPServer(("0.0.0.0", p), handler)
+            except OSError:
+                continue
+        die(f"sem portas livres a partir de {port}")
+
+    http.server.ThreadingHTTPServer.allow_reuse_address = False
+    p_http, s = bind(args.port or 8765)
+    servers.append(("http", p_http, s))
+    try:
+        cert, key = ensure_certs()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        p_https, s2 = bind(8443)
+        s2.socket = ctx.wrap_socket(s2.socket, server_side=True)
+        servers.append(("https", p_https, s2))
+    except Exception as e:
+        warn(f"HTTPS indisponível ({e}); só HTTP")
+    for _, _, srv in servers:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(c("1", f"\n{cfg['name']} — modo de teste (recarrega ao gravar)"))
+    for scheme, port, _ in servers:
+        print(f"  {scheme.upper():5} http{'s' if scheme == 'https' else ''}://localhost:{port}/")
+        for _, a in local_ips():
+            print(f"        http{'s' if scheme == 'https' else ''}://{a}:{port}/   ({label(a)})")
+    print("\n  Telemóvel por USB (contexto 'localhost', sem avisos de certificado):")
+    print(f"    adb reverse tcp:{p_http} tcp:{p_http}   →   http://localhost:{p_http}/")
+    print("  O HTTPS usa certificado autoassinado (aceitar o aviso uma vez).")
+    print("  Ctrl-C para parar.\n")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        print()
+
+
+# ───────────────────────── entrega (QR) ─────────────────────────
+
+def share(path, seconds=60):
+    try:
+        import segno
+    except ImportError:
+        warn("segno não instalado: sem QR")
+        segno = None
+    path = Path(path)
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            if self.path.lstrip("/") != path.name:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive" if path.suffix == ".apk" else "application/octet-stream")
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+            self.end_headers()
+            with open(path, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+    srv = http.server.ThreadingHTTPServer(("0.0.0.0", 0), H)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ips = local_ips()
+    ips.sort(key=lambda x: 0 if x[1].startswith("100.") else 1)
+    if not ips:
+        warn("sem IP de rede para partilhar"); return
+    url = f"http://{ips[0][1]}:{port}/{path.name}"
+    print(c("1", f"\nDescarregar durante {seconds}s:"), url)
+    for _, a in ips[1:]:
+        print(f"                         http://{a}:{port}/{path.name}")
+    if segno:
+        segno.make(url, error="l").terminal(compact=True)
+    try:
+        time.sleep(seconds)
+    except KeyboardInterrupt:
+        pass
+    srv.shutdown()
+
+
+def finish(artifact, args):
+    size = artifact.stat().st_size / 1e6
+    ok(f"{artifact}  ({size:.1f} MB)")
+    do_share = args.share or (sys.stdin.isatty() and not args.no_share and artifact.suffix == ".apk")
+    if do_share:
+        share(artifact)
+
+
+# ───────────────────────── OTA ─────────────────────────
+
+def ota_url(cfg):
+    u = cfg.get("update_url")
+    if not u:
+        return None
+    return u if u.endswith("/") else u + "/"
+
+
+def ensure_ota_key():
+    CERTS.mkdir(parents=True, exist_ok=True)
+    key = CERTS / "ota.key"
+    if not key.exists():
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
+                        "-out", str(key)], check=True, capture_output=True)
+        key.chmod(0o600)
+        warn(f"Chave de assinatura OTA criada em {key} — faça backup.")
+    return key
+
+
+def ota_pubkey_b64():
+    der = subprocess.run(["openssl", "pkey", "-in", str(ensure_ota_key()), "-pubout", "-outform", "DER"],
+                         capture_output=True, check=True).stdout
+    return base64.b64encode(der).decode()
+
+
+def make_bundle(www):
+    """Zip determinístico de www (mesmo conteúdo => mesmo hash)."""
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(p for p in Path(www).rglob("*") if p.is_file()):
+            zi = zipfile.ZipInfo(f.relative_to(www).as_posix(), date_time=(2020, 1, 1, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            z.writestr(zi, f.read_bytes())
+    return buf.getvalue()
+
+
+def embed_cfg(cfg, www):
+    """app.json que vai dentro da app (com os campos de OTA calculados)."""
+    out = dict(cfg)
+    out["shell_api"] = SHELL_API
+    if cfg.get("ota"):
+        url = ota_url(cfg)
+        if not url:
+            die('ota: defina "update_url" no app.json, ex.: "https://o-seu-dominio.pt/ota/%s/"' % cfg["id"])
+        if not url.startswith("https://") and not re.match(r"^http://(localhost|127\.0\.0\.1)[:/]", url):
+            die("update_url tem de ser https://")
+        out["update_url"] = url
+        out["update_pubkey"] = ota_pubkey_b64()
+        out["bundle_id"] = hashlib.sha256(make_bundle(www)).hexdigest()
+        out["bundle_ts"] = int(time.time() * 1000)
+    return json.dumps(out, ensure_ascii=False, indent=2)
+
+
+def cmd_publish(proj, cfg, args):
+    if not cfg.get("ota"):
+        die('Ligue o OTA: "ota": true no app.json e recompile a app uma vez.')
+    url = ota_url(cfg)
+    stage = proj / "build" / "ota-stage"
+    stage.mkdir(parents=True, exist_ok=True)
+    stage_www(proj, stage / "www", cfg)
+    data = make_bundle(stage / "www")
+    h = hashlib.sha256(data).hexdigest()
+    ts = int(time.time() * 1000)
+    min_api = int(cfg.get("min_shell_api", 1))
+    msg = f"{cfg['id']}\n{h}\n{cfg['version']}\n{min_api}\n{ts}".encode()
+    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(ensure_ota_key())],
+                         input=msg, capture_output=True, check=True).stdout
+    name = f"www-{h[:12]}.zip"
+    manifest = {"id": cfg["id"], "version": cfg["version"], "bundle": h, "ts": ts,
+                "min_shell_api": min_api, "url": name, "sig": base64.b64encode(sig).decode()}
+    out = stage / "out"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir()
+    (out / name).write_bytes(data)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    deliver(cfg, out, name)
+    ok(f"publicado {cfg['name']} v{cfg['version']}  ({len(data) / 1e3:.0f} KB, {h[:12]})")
+    print(f"  {url}manifest.json")
+    if not (url or "").startswith("https://"):
+        warn("URL não é https (o Android só aceita https)")
+
+
+HTACCESS = """<IfModule mod_headers.c>
+  <Files "manifest.json">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </Files>
+</IfModule>
+"""
+
+
+def deliver(cfg, out, name):
+    """Copia manifest+zip para cfg['publish_to'] (pasta local ou user@host:/pasta)."""
+    target = cfg.get("publish_to") or str(OTA_DIR / cfg["id"])
+    remote = re.match(r"^[^/\\]+:.+", target) is not None
+    keep = 3
+    if remote:
+        host, path = target.split(":", 1)
+        subprocess.run(["ssh", host, f"mkdir -p '{path}'"], check=True)
+        subprocess.run(["scp", "-q", str(out / name), f"{host}:{path}/{name}"], check=True)
+        subprocess.run(["scp", "-q", str(out / "manifest.json"), f"{host}:{path}/manifest.json.tmp"], check=True)
+        subprocess.run(["ssh", host, f"cd '{path}' && mv manifest.json.tmp manifest.json && "
+                        f"(ls -t www-*.zip | tail -n +{keep + 1} | xargs -r rm -f) && "
+                        f"[ -f .htaccess ] || printf '%s' '{HTACCESS}' > .htaccess"], check=True)
+        return
+    dest = Path(target).expanduser()
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy(out / name, dest / name)
+    shutil.copy(out / "manifest.json", dest / "manifest.json.tmp")
+    (dest / "manifest.json.tmp").replace(dest / "manifest.json")
+    if not (dest / ".htaccess").exists():
+        (dest / ".htaccess").write_text(HTACCESS)
+    zips = sorted(dest.glob("www-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in zips[keep:]:
+        old.unlink()
+
+
+def cmd_ota_serve(args):
+    OTA_DIR.mkdir(exist_ok=True)
+    if args.install:
+        unit = HOME / ".config" / "systemd" / "user" / "appbuilder-ota.service"
+        unit.parent.mkdir(parents=True, exist_ok=True)
+        unit.write_text(f"[Unit]\nDescription=AppBuilder OTA\n\n[Service]\nExecStart={HOME}/.local/bin/appbuilder ota-serve\n"
+                        "Restart=always\n\n[Install]\nWantedBy=default.target\n")
+        for cmd in (["systemctl", "--user", "daemon-reload"],
+                    ["systemctl", "--user", "enable", "--now", "appbuilder-ota"],
+                    ["loginctl", "enable-linger", os.environ.get("USER", "")]):
+            subprocess.run(cmd)
+        ok(f"serviço de teste instalado (127.0.0.1:{OTA_PORT}) — para produção use publish_to + o seu Apache")
+        return
+
+    class H(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(OTA_DIR), **k)
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", OTA_PORT), H)
+    info(f"OTA em http://127.0.0.1:{OTA_PORT}/  (pasta {OTA_DIR})")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+# ───────────────────────── builds ─────────────────────────
+
+def run(cmd, cwd, env=None, what=""):
+    e = os.environ.copy()
+    e.update(env or {})
+    info(what or " ".join(map(str, cmd)))
+    r = subprocess.run(cmd, cwd=cwd, env=e)
+    if r.returncode != 0:
+        die(f"falhou: {what or cmd[0]} (código {r.returncode})")
+
+
+def go_env():
+    return {"PATH": f"{GO_BIN}{os.pathsep}{os.environ['PATH']}", "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local"}
+
+
+def patch_webview_linux(go, out, env):
+    """Corrige o webview_go no Linux: o nome da biblioteca e uma falha de segurança nas mensagens.
+
+    Para responder ao JavaScript, a biblioteca procura "libwebkit2gtk-4.1.so", um nome que só existe
+    com o pacote -dev. Num Linux normal há apenas "...so.0": o eval não fazia nada e as promessas da
+    ponte nativa (SQLite, guardar ficheiro, aviso de OTA) nunca eram resolvidas. Compila-se contra uma
+    cópia da biblioteca com os nomes reais.
+    """
+    e = os.environ.copy()
+    e.update(env)
+    r = subprocess.run([str(go), "list", "-m", "-f", "{{.Dir}}", "github.com/webview/webview_go"],
+                       cwd=out, env=e, capture_output=True, text=True)
+    src = Path(r.stdout.strip())
+    if r.returncode != 0 or not r.stdout.strip() or not src.is_dir():
+        run([str(go), "mod", "download", "github.com/webview/webview_go"], out, env, "go mod download webview_go")
+        r = subprocess.run([str(go), "list", "-m", "-f", "{{.Dir}}", "github.com/webview/webview_go"],
+                           cwd=out, env=e, capture_output=True, text=True)
+        src = Path(r.stdout.strip())
+    dst = out / "third_party" / "webview_go"
+    shutil.copytree(src, dst, copy_function=shutil.copyfile)  # a cache do Go é só de leitura
+    for d in [dst, *[p for p in dst.rglob("*") if p.is_dir()]]:
+        d.chmod(0o755)
+    header = dst / "libs" / "webview" / "include" / "webview.h"
+    text, n = re.subn(r'std::array<const char \*, 2> lib_names\{"libwebkit2gtk-4\.1\.so",\s*"libwebkit2gtk-4\.0\.so"\};',
+                      'std::array<const char *, 4> lib_names{"libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37",'
+                      ' "libwebkit2gtk-4.1.so", "libwebkit2gtk-4.0.so"};', header.read_text())
+    if n != 1:
+        die("webview_go mudou: a correção do nome do WebKit já não se aplica (ver patch_webview_linux)")
+    # As mensagens podem vir de uma iframe de fora. O "id" entra, sem escape, no JavaScript da resposta, que corre na
+    # página da app: com um id preparado, a iframe corria código com acesso à ponte nativa. Só se aceitam números.
+    text, n = re.subn(r'(auto seq = json_parse\(msg, "id", 0\);)',
+                      r'\1\n    if (seq.empty() || seq.find_first_not_of("0123456789") != std::string::npos) return;', text)
+    if n != 1:
+        die("webview_go mudou: a proteção do id das mensagens já não se aplica (ver patch_webview_linux)")
+    header.write_text(text)
+    run([str(go), "mod", "edit", "-replace", "github.com/webview/webview_go=./third_party/webview_go"], out, env,
+        "corrigir o webview_go para o Linux")
+
+
+def windows_icon(go, proj, out, env):
+    """icon.png -> recurso .syso dentro da pasta de compilação (o go build liga-o ao .exe sozinho)."""
+    icon = proj / "icon.png"
+    if not icon.exists():
+        return
+    e = os.environ.copy()
+    e.update(env)
+    e["GOFLAGS"] = ""
+    syso = out / "rsrc_windows_amd64.syso"
+    tool = ROOT / "templates" / "winicon" / "winicon.go"
+    r = subprocess.run([str(go), "run", str(tool), str(icon), str(syso)], cwd=tool.parent, env=e, capture_output=True, text=True)
+    if r.returncode != 0:
+        syso.unlink(missing_ok=True)
+        warn(f"icon.png não serve de ícone, o .exe fica sem ele: {r.stderr.strip()[:200]}")
+
+
+# ───────────────────────── módulos nativos (pasta nativo/) ─────────────────────────
+# Um módulo nativo é um executável embutido na app (só Windows e Linux). Ver README, «Módulos nativos».
+
+NATIVE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+NATIVE_PLAT = {"windows": ("windows-x64", ".exe", "x86_64-pc-windows-gnu"), "linux": ("linux-x64", "", None)}
+
+
+def check_native(proj, cfg):
+    nat = cfg.get("native", [])
+    perms = cfg.get("permissions", [])
+    if not isinstance(nat, list) or not all(isinstance(x, str) and NATIVE_NAME_RE.match(x) for x in nat):
+        die('app.json: "native" tem de ser uma lista de nomes (minúsculas, dígitos, - e _; máx. 40), por ex. ["motor"]')
+    if len(set(nat)) != len(nat):
+        die('app.json: "native" tem nomes repetidos')
+    if len(nat) > 16:
+        die('app.json: "native" aceita no máximo 16 módulos')
+    if nat and "native" not in perms:
+        die('app.json: os módulos nativos precisam de "native" em "permissions"')
+    if "native" in perms and not nat:
+        warn('"native" em permissions mas "native" está vazio: não há módulos para embutir')
+    for n in nat:
+        if not (proj / "nativo" / n).is_dir():
+            die(f'módulo nativo «{n}»: falta a pasta nativo/{n}/')
+    cfg["native"] = nat
+
+
+def native_tree_hash(files):
+    h = hashlib.sha256()
+    for n in sorted(files):
+        h.update(n.encode("utf-8") + b"\x00" + files[n]["sha256"].encode() + b"\n")
+    return h.hexdigest()
+
+
+def build_native_rust(proj, cfg, name, src, target, dst, exe_name):
+    cargo = CARGO_HOME / "bin" / "cargo"
+    if not cargo.exists():
+        die(f"Rust não encontrado em {cargo}  (appbuilder doctor)")
+    plat, ext, triple = NATIVE_PLAT[target]
+    env = rust_env(cfg)
+    env["CARGO_TARGET_DIR"] = str(STATE / "cargo-target" / cfg["id"] / f"nativo-{name}")
+    cmd = [str(cargo), "build", "--release"]
+    if triple:
+        have = subprocess.run([str(CARGO_HOME / "bin" / "rustup"), "target", "list", "--installed"],
+                              capture_output=True, text=True, env={**os.environ, **env}).stdout.split()
+        if triple not in have:
+            run([str(CARGO_HOME / "bin" / "rustup"), "target", "add", triple], STATE, env, f"rustup target add {triple}")
+        linker = shutil.which("x86_64-w64-mingw32-gcc")
+        if not linker:
+            die(f"módulo nativo «{name}»: para compilar Rust para Windows falta o compilador cruzado MinGW.\n"
+                "    Instale-o uma vez (precisa de sudo):  sudo apt install -y gcc-mingw-w64-x86-64\n"
+                f"    Alternativas: escreva o módulo em Go (go.mod em nativo/{name}/) ou ponha o .exe já compilado em nativo/{name}/{plat}/{exe_name}")
+        env["CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER"] = linker
+        cmd += ["--target", triple]
+    run(cmd, src, env, f"cargo build ({name} → {target})")
+    rel = Path(env["CARGO_TARGET_DIR"]) / (triple or "") / "release"
+    exe = rel / exe_name
+    if not exe.is_file():
+        die(f"módulo nativo «{name}»: a crate tem de gerar o executável «{exe_name}» (nome do pacote ou [[bin]] name = \"{name}\")")
+    shutil.copy2(exe, dst / exe_name)
+
+
+def build_native_go(proj, cfg, name, src, target, dst, exe_name):
+    go = GO_BIN / f"go{EXE}"
+    if not go.exists():
+        die(f"Go não encontrado em {go}  (appbuilder doctor)")
+    env = go_env()
+    env.update({"CGO_ENABLED": "0", "GOOS": target, "GOARCH": "amd64"})
+    run([str(go), "build", "-trimpath", "-ldflags", "-s -w", "-o", str(dst / exe_name), "."], src, env, f"go build ({name} → {target})")
+
+
+def build_native_modules(proj, cfg, target, out):
+    """nativo/<nome>/ -> <out>/native/<nome>/ e <out>/native/manifest.json (hash de cada ficheiro, para a app o confirmar)."""
+    nat = out / "native"
+    nat.mkdir()
+    manifest = {}
+    plat, ext, _ = NATIVE_PLAT[target]
+    for name in cfg.get("native", []):
+        src = proj / "nativo" / name
+        dst = nat / name
+        dst.mkdir()
+        exe_name = name + ext
+        if (src / plat).is_dir():        # opção B: já compilado, de qualquer linguagem
+            shutil.copytree(src / plat, dst, dirs_exist_ok=True)
+            if not (dst / exe_name).is_file():
+                die(f"módulo nativo «{name}»: falta nativo/{name}/{plat}/{exe_name}")
+        elif (src / "Cargo.toml").exists():
+            build_native_rust(proj, cfg, name, src, target, dst, exe_name)
+        elif (src / "go.mod").exists():
+            build_native_go(proj, cfg, name, src, target, dst, exe_name)
+        else:
+            die(f"módulo nativo «{name}»: ponha o executável em nativo/{name}/{plat}/{exe_name}, ou um Cargo.toml (Rust) ou go.mod (Go) em nativo/{name}/")
+        files = {}
+        for f in sorted(p for p in dst.rglob("*") if p.is_file()):
+            data = f.read_bytes()
+            files[f.relative_to(dst).as_posix()] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+        total = sum(v["size"] for v in files.values())
+        if total > 300 * 1024 * 1024:
+            die(f"módulo nativo «{name}»: {total // 1048576} MB; o máximo é 300 MB")
+        manifest[name] = {"exe": exe_name, "hash": native_tree_hash(files), "files": files}
+        ok(f"módulo nativo «{name}» ({target}): {total // 1024} KB")
+    (nat / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+
+
+def build_desktop(proj, cfg, target, args):
+    go = GO_BIN / f"go{EXE}"
+    if not go.exists():
+        die(f"Go não encontrado em {go}  (appbuilder doctor)")
+    out = proj / "build" / target
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    tpl = ROOT / "templates" / "desktop"
+    for f in ("common.go", "guard.go", "datadir.go") + (("nav_linux.go",) if target == "linux" else ()):
+        shutil.copy(tpl / f, out)
+    shutil.copy(tpl / "ota.go", out)
+    for f in ("sqlite_on.go", "sqlite_off.go"):
+        shutil.copy(tpl / f, out)
+    shutil.copy(tpl / f"main_{target}.go", out)
+    shutil.copy(tpl / "notify.go", out)
+    shutil.copy(tpl / f"notify_{target}.go", out)
+    shutil.copy(tpl / "native.go", out)
+    shutil.copy(tpl / f"native_{target}.go", out)
+    build_native_modules(proj, cfg, target, out)   # cria out/native/ (sempre: o go:embed precisa dela)
+    shutil.copy(tpl / f"go.mod.{target}", out / "go.mod")
+    if (tpl / f"go.sum.{target}").exists():
+        shutil.copy(tpl / f"go.sum.{target}", out / "go.sum")
+    stage_www(proj, out / "www", cfg)
+    (out / "app.json").write_text(embed_cfg(cfg, out / "www"), encoding="utf-8")
+    env = go_env()
+    dist = proj / "dist"
+    dist.mkdir(exist_ok=True)
+    name = f"{slug(cfg['name'])}-{cfg['version']}-{target}-amd64" + (".exe" if target == "windows" else "")
+    art = dist / name
+    if target == "windows":
+        windows_icon(go, proj, out, env)  # antes do GOOS=windows: o gerador corre no servidor
+        env.update({"CGO_ENABLED": "0", "GOOS": "windows", "GOARCH": "amd64"})
+        flags = "-s -w -H=windowsgui"
+    else:
+        r = subprocess.run(["pkg-config", "--exists", "webkit2gtk-4.1", "gtk+-3.0"])
+        if r.returncode != 0:
+            die("Faltam as libs do WebKitGTK. Instale uma vez (precisa de sudo):\n"
+                "    sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev")
+        env.update({"CGO_ENABLED": "1", "GOOS": "linux", "GOARCH": "amd64"})
+        flags = "-s -w"
+        # webview_go pede webkit2gtk-4.0; expomos o 4.1 instalado com esse nome
+        pc = out / ".pc"
+        pc.mkdir()
+        src = subprocess.run(["pkg-config", "--variable=pcfiledir", "webkit2gtk-4.1"], capture_output=True, text=True).stdout.strip()
+        (pc / "webkit2gtk-4.0.pc").write_text((Path(src) / "webkit2gtk-4.1.pc").read_text())
+        env["PKG_CONFIG_PATH"] = f"{pc}:{os.environ.get('PKG_CONFIG_PATH', '')}"
+    if not (out / "go.sum").exists():
+        run([str(go), "mod", "tidy"], out, env, "go mod tidy (dependências)")
+    if target == "linux":
+        patch_webview_linux(go, out, env)
+    cmd = [str(go), "build", "-trimpath", "-ldflags", flags]
+    if "sqlite" in cfg["permissions"]:
+        cmd += ["-tags", "sqlite"]
+    run(cmd + ["-o", str(art)], out, env, f"go build ({target})")
+    finish(art, args)
+
+
+def ensure_keystore():
+    CERTS.mkdir(parents=True, exist_ok=True)
+    ks, pw = CERTS / "release.jks", CERTS / "release.pass"
+    if not ks.exists():
+        pw.write_text(secrets.token_urlsafe(24))
+        pw.chmod(0o600)
+        subprocess.run(["keytool", "-genkeypair", "-keystore", str(ks), "-alias", "appbuilder",
+                        "-keyalg", "RSA", "-keysize", "2048", "-validity", "36500",
+                        "-storepass", pw.read_text(), "-keypass", pw.read_text(),
+                        "-dname", "CN=AppBuilder"], check=True, capture_output=True)
+        ks.chmod(0o600)
+        warn(f"Chave de assinatura criada em {ks} — faça backup (sem ela não há atualizações por cima).")
+    return ks, pw.read_text()
+
+
+def intent_filters(cfg):
+    f = []
+    if cfg.get("share_target"):
+        for act in ("SEND", "SEND_MULTIPLE"):
+            f.append(f'<intent-filter><action android:name="android.intent.action.{act}" />'
+                     '<category android:name="android.intent.category.DEFAULT" />'
+                     '<data android:mimeType="*/*" /></intent-filter>')
+    scheme = cfg.get("scheme")
+    if scheme:
+        if not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
+            die('app.json: "scheme" inválido (ex.: "minhaapp")')
+        f.append('<intent-filter><action android:name="android.intent.action.VIEW" />'
+                 '<category android:name="android.intent.category.DEFAULT" />'
+                 '<category android:name="android.intent.category.BROWSABLE" />'
+                 f'<data android:scheme="{scheme}" /></intent-filter>')
+    for url in cfg.get("links", []):
+        m = re.fullmatch(r"https://([A-Za-z0-9.-]+)(/[^\s\"<>]*)?", url)
+        if not m:
+            die(f'app.json: link inválido "{url}" (use https://host/caminho)')
+        path = f' android:pathPrefix="{m.group(2)}"' if m.group(2) and m.group(2) != "/" else ""
+        f.append('<intent-filter><action android:name="android.intent.action.VIEW" />'
+                 '<category android:name="android.intent.category.DEFAULT" />'
+                 '<category android:name="android.intent.category.BROWSABLE" />'
+                 f'<data android:scheme="https" android:host="{m.group(1)}"{path} /></intent-filter>')
+    return "\n".join("            " + x for x in f)
+
+
+def build_android(proj, cfg, args):
+    if cfg.get("native"):
+        warn("módulos nativos (\"native\") só existem no Windows e no Linux: o APK não os leva; AppBridge.native rejeita no Android")
+    if not GRADLE.exists():
+        die(f"Gradle não encontrado em {GRADLE}  (appbuilder doctor)")
+    if not (SDK / "platforms" / "android-34").exists():
+        die(f"Falta android-34 em {SDK}/platforms")
+    ks, pw = ensure_keystore()
+    # Versão de teste (--test): id próprio (.teste), inspeção do WebView ligada e sem OTA.
+    # test_build vem SEMPRE da linha de comandos, nunca do app.json do projeto.
+    test = bool(getattr(args, "test", False))
+    cfg = dict(cfg, test_build=test)
+    if test:
+        cfg["ota"] = False
+    out = proj / "build" / "android"
+    # mantém .gradle e app/build (caches); recopia o resto
+    out.mkdir(parents=True, exist_ok=True)
+    for sub in ("app/src", "app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"):
+        p = out / sub
+        if p.is_dir(): shutil.rmtree(p)
+        elif p.exists(): p.unlink()
+    shutil.copytree(ROOT / "templates" / "android", out, dirs_exist_ok=True)
+    main = out / "app" / "src" / "main"
+    stage_www(proj, main / "assets" / "www", cfg)
+    (main / "assets" / "app.json").write_text(embed_cfg(cfg, main / "assets" / "www"), encoding="utf-8")
+    icon = proj / "icon.png"
+    if icon.exists(): shutil.copy(icon, main / "res" / "drawable" / "ic_launcher.png")
+    else: make_png(main / "res" / "drawable" / "ic_launcher.png")
+    perms = []
+    wanted = list(cfg["permissions"])
+    for p in wanted:
+        perms += PERMISSIONS[p]
+    if "bluetooth" in wanted and "location" not in wanted:
+        # Android 10 e 11 exigem a localização para procurar aparelhos Bluetooth (só até à API 30)
+        perms.append('<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />')
+        perms.append('<uses-feature android:name="android.hardware.location" android:required="false" />')
+    if cfg.get("background_service"):
+        perms += ['<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />',
+                  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />']
+    orient = {"portrait": "portrait", "landscape": "landscape"}.get(cfg["orientation"], "unspecified")
+    mapping = {
+        "APP_NAME": xml_escape(cfg["name"] + (" (teste)" if test else "")),
+        "APP_ID": cfg["id"] + (".teste" if test else ""), "VERSION": cfg["version"],
+        "VERSION_CODE": str(version_code(cfg["version"], cfg.get("version_code"))), "ORIENT_ATTR": orient,
+        "BG_COLOR": cfg["background_color"],
+        "INTENT_FILTERS_XML": intent_filters(cfg),
+        "PERMISSIONS_XML": "\n".join("    " + p for p in dict.fromkeys(perms)),
+        "EXTRA_DEPS": '    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")' if "sync" in wanted else "",
+    }
+    if "sync" not in wanted:
+        (main / "kotlin" / "appbuilder" / "shell" / "SyncScanner.kt").unlink(missing_ok=True)
+    for f in (main / "AndroidManifest.xml", main / "res" / "values" / "styles.xml", out / "app" / "build.gradle.kts"):
+        render(f, mapping)
+    (out / "local.properties").write_text(f"sdk.dir={SDK.as_posix()}\n")
+    env = {"ANDROID_HOME": str(SDK), "ANDROID_SDK_ROOT": str(SDK), "AB_KEYSTORE": str(ks), "AB_KS_PASS": pw}
+    # o Android recusa pastas com acentos, como a de um utilizador chamado João, mas compila bem nelas
+    extra = ["-Pandroid.overridePathCheck=true"] if WINDOWS else []
+    run([str(GRADLE), "assembleRelease", "--console=plain", "-q", *extra], out, env, "gradle assembleRelease (a 1ª vez descarrega dependências)")
+    apk = out / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+    if not apk.exists():
+        die("APK não foi gerado")
+    dist = proj / "dist"
+    dist.mkdir(exist_ok=True)
+    art = dist / f"{slug(cfg['name'])}-{cfg['version']}{'-teste' if test else ''}.apk"
+    shutil.copy(apk, art)
+    finish(art, args)
+
+
+# ───────────────────────── outros comandos ─────────────────────────
+
+def cmd_new(name, args):
+    example = "rust" if args.rust else "hello"
+    if args.native:
+        example = "native-rust" if args.rust else "native"
+    dest = Path(args.dir).resolve() / name
+    if dest.exists():
+        die(f"{dest} já existe")
+    shutil.copytree(ROOT / "examples" / example, dest)
+    if args.native:   # o SDK vai dentro do projeto: o módulo compila sem depender de mais nada
+        mod = dest / "nativo" / "motor"
+        if args.rust:
+            shutil.copytree(ROOT / "sdk" / "rust" / "ab_native", mod / "ab_native")
+        else:
+            shutil.copytree(ROOT / "sdk" / "go" / "abnative", mod / "abnative")
+    cfg = json.loads((dest / "app.json").read_text(encoding="utf-8"))
+    cfg["name"] = name
+    cfg["id"] = "pt.exemplo." + re.sub(r"[^a-z0-9]", "", name.lower()) if re.sub(r"[^a-z0-9]", "", name.lower()) else "pt.exemplo.app"
+    (dest / "app.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (dest / "index.html").write_text((dest / "index.html").read_text(encoding="utf-8").replace("Hello AppBuilder", name))
+    make_png(dest / "icon.png")
+    ok(f"Projeto criado em {dest}\n  cd {dest} && appbuilder")
+
+
+def cmd_doctor():
+    def row(label_, good, detail=""):
+        print(f"  {c('32', '✓') if good else c('31', '✗')} {label_:<22} {detail}")
+    def ver(cmd):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            return (r.stdout or r.stderr).strip().splitlines()[0]
+        except Exception:
+            return ""
+    print("AppBuilder doctor")
+    go = GO_BIN / f"go{EXE}"
+    row("Go", go.exists(), ver([str(go), "version"]) if go.exists() else str(go))
+    row("Java (JDK 17)", shutil.which("javac") is not None, ver(["java", "-version"]))
+    row("Gradle", GRADLE.exists(), str(GRADLE))
+    row("Android SDK", (SDK / "platforms" / "android-34").exists(), f"{SDK}  (platforms: {', '.join(sorted(p.name for p in (SDK/'platforms').glob('*')))})")
+    row("keytool", shutil.which("keytool") is not None)
+    row("openssl (HTTPS teste)", shutil.which("openssl") is not None)
+    try:
+        import segno; row("segno (QR)", True, segno.__version__)
+    except ImportError:
+        row("segno (QR)", False, "pip install --target ~/AppBuilder/lib segno")
+    cargo = CARGO_HOME / "bin" / "cargo"
+    rv = ""
+    if cargo.exists():
+        rv = subprocess.run([str(cargo), "--version"], capture_output=True, text=True,
+                            env={**os.environ, **rust_env({"id": "_"})}).stdout.strip()
+    row("Rust (backoffice)", cargo.exists(), rv or "rustup em ~/.appbuilder/tools/rust")
+    mingw = shutil.which("x86_64-w64-mingw32-gcc")
+    row("MinGW (Rust nativo → Windows)", mingw is not None, mingw or "só para módulos nativos em Rust: sudo apt install -y gcc-mingw-w64-x86-64 (Go não precisa)")
+    wo = find_wasm_opt()
+    row("wasm-opt (opcional)", wo is not None, wo or "reduz o .wasm; instala o binaryen em ~/.appbuilder/tools/binaryen/bin")
+    wk =subprocess.run(["pkg-config", "--exists", "webkit2gtk-4.1", "gtk+-3.0"]).returncode == 0 if shutil.which("pkg-config") else False
+    row("WebKitGTK dev (Linux)", wk, "" if wk else "sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev")
+    print("  Alvos:  browser ✓   windows", "✓" if go.exists() else "✗", "  android", "✓" if GRADLE.exists() else "✗", "  linux", "✓" if wk else "✗")
+
+
+def menu(proj, cfg, args):
+    print(c("1", f"\n=== AppBuilder: {cfg['name']} (v{cfg['version']}) ==="))
+    print("  1. Test in browser (HTTP/HTTPS)\n  2. Compile Windows (.exe)\n  3. Compile Linux (binary)\n  4. Compile Android (.apk)\n  5. Todos (2+3+4)\n  0. Sair")
+    try:
+        ch = input("> ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return
+    dispatch({"1": "serve", "2": "windows", "3": "linux", "4": "android", "5": "all"}.get(ch), proj, cfg, args)
+
+
+def dispatch(cmd, proj, cfg, args):
+    if cmd == "serve": cmd_serve(proj, cfg, args)
+    elif cmd == "windows": build_desktop(proj, cfg, "windows", args)
+    elif cmd == "linux": build_desktop(proj, cfg, "linux", args)
+    elif cmd == "android": build_android(proj, cfg, args)
+    elif cmd == "all":
+        for t in ("windows", "linux"):
+            try: build_desktop(proj, cfg, t, args)
+            except SystemExit: warn(f"{t}: falhou (a continuar)")
+        build_android(proj, cfg, args)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="appbuilder", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", nargs="?", choices=["serve", "windows", "linux", "android", "all", "new", "doctor", "publish", "ota-serve"])
+    ap.add_argument("name", nargs="?")
+    ap.add_argument("-C", "--dir", default=".")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--share", action="store_true", help="servir o artefacto 60s com QR")
+    ap.add_argument("--no-share", action="store_true")
+    ap.add_argument("--test", action="store_true", help="android: versão de teste inspecionável (-teste.apk)")
+    ap.add_argument("--rust", action="store_true", help="new: projeto com backoffice/ em Rust (WebAssembly)")
+    ap.add_argument("--native", action="store_true", help="new: projeto com um módulo nativo em nativo/motor/ (Go; com --rust, em Rust)")
+    ap.add_argument("--install", action="store_true", help="ota-serve: instalar como serviço")
+    args = ap.parse_args()
+    if args.command == "doctor": return cmd_doctor()
+    if args.command == "ota-serve": return cmd_ota_serve(args)
+    if args.command == "new":
+        if not args.name: die("uso: appbuilder new <nome>")
+        return cmd_new(args.name, args)
+    proj, cfg = load_project(args.dir)
+    if args.command == "publish": cmd_publish(proj, cfg, args)
+    elif args.command: dispatch(args.command, proj, cfg, args)
+    else: menu(proj, cfg, args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,9 @@
+{
+  "name": "Native Rust AppBuilder",
+  "id": "pt.exemplo.nativorust",
+  "version": "1.0.0",
+  "background_color": "#0f172a",
+  "permissions": ["native"],
+  "native": ["motor"],
+  "window": { "width": 640, "height": 760 }
+}

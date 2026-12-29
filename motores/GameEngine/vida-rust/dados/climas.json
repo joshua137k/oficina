@@ -1,0 +1,11 @@
+{
+"mediterranico": {"nome":"Mediterrânico","latitude":39,"media":17,"amplitude":6.5,"chuva":720,"estacao":-0.85,"diaria":9},
+"temperadoOceanico": {"nome":"Temperado oceânico","latitude":50,"media":11,"amplitude":6.5,"chuva":850,"estacao":-0.1,"diaria":8},
+"temperadoContinental": {"nome":"Temperado continental","latitude":48,"media":9,"amplitude":11.5,"chuva":650,"estacao":0.35,"diaria":10},
+"boreal": {"nome":"Boreal","latitude":62,"media":1.5,"amplitude":14,"chuva":550,"estacao":0.4,"diaria":10},
+"tundra": {"nome":"Tundra","latitude":70,"media":-9,"amplitude":16,"chuva":280,"estacao":0.4,"diaria":7},
+"estepe": {"nome":"Estepe","latitude":46,"media":8,"amplitude":14,"chuva":340,"estacao":0.5,"diaria":13},
+"deserto": {"nome":"Deserto quente","latitude":25,"media":24,"amplitude":9,"chuva":90,"estacao":0,"diaria":16},
+"savana": {"nome":"Savana","latitude":-3,"media":25,"amplitude":1.8,"chuva":900,"estacao":0.85,"diaria":12},
+"tropicalHumido": {"nome":"Tropical húmido","latitude":-4,"media":26.5,"amplitude":0.8,"chuva":2500,"estacao":0.15,"diaria":9}
+}

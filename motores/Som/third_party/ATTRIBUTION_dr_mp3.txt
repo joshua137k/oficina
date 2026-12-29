@@ -1,0 +1,7 @@
+dr_mp3.h - MP3 audio decoder
+Source: https://github.com/mackron/dr_libs
+Author: David Reid <mackron@gmail.com>
+License: Public Domain OR MIT-0 (dual-licensed, choose either) - see the
+license statements at the end of dr_mp3.h itself.
+Bundled here as a single header, used only for decoding MP3 files that the
+user provides (via acoustic_spatialize) into raw PCM for the engine.

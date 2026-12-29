@@ -1,0 +1,10 @@
+{
+"granito": {"nome":"Granito","tipo":"ígnea intrusiva","densidade":2.65,"erodibilidade":1,"areia":0.65,"argila":0.12,"ph":5.3,"nutrientes":0.35,"cor":"#9b9590"},
+"basalto": {"nome":"Basalto","tipo":"ígnea vulcânica","densidade":2.95,"erodibilidade":0.9,"areia":0.25,"argila":0.38,"ph":6.6,"nutrientes":0.95,"cor":"#4d4a4c"},
+"quartzito": {"nome":"Quartzito","tipo":"metamórfica","densidade":2.65,"erodibilidade":0.5,"areia":0.8,"argila":0.06,"ph":4.8,"nutrientes":0.12,"cor":"#c9bdb0"},
+"xisto": {"nome":"Xisto","tipo":"metamórfica","densidade":2.75,"erodibilidade":2.2,"areia":0.32,"argila":0.27,"ph":5.4,"nutrientes":0.45,"cor":"#6d6a62"},
+"calcario": {"nome":"Calcário","tipo":"sedimentar química","densidade":2.6,"erodibilidade":1.6,"areia":0.22,"argila":0.4,"ph":7.8,"nutrientes":0.7,"cor":"#cfc8b4"},
+"arenito": {"nome":"Arenito","tipo":"sedimentar detrítica","densidade":2.35,"erodibilidade":3,"areia":0.78,"argila":0.08,"ph":5.6,"nutrientes":0.25,"cor":"#c79a63"},
+"argilito": {"nome":"Argilito","tipo":"sedimentar detrítica","densidade":2.4,"erodibilidade":5,"areia":0.12,"argila":0.52,"ph":6.4,"nutrientes":0.65,"cor":"#8a7a68"},
+"aluviao": {"nome":"Aluvião","tipo":"sedimento recente","densidade":1.7,"erodibilidade":8,"areia":0.4,"argila":0.2,"ph":6.7,"nutrientes":0.9,"cor":"#a08a5c"}
+}

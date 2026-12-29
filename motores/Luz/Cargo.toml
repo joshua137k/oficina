@@ -1,0 +1,21 @@
+[package]
+name = "lightrender"
+version = "3.0.0"
+edition = "2021"
+description = "Light Render: path tracer na placa gráfica (Rust + wgpu)"
+
+[dependencies]
+wgpu = "24"
+pollster = "0.4"
+bytemuck = "1"
+serde_json = "1"
+png = "0.17"
+gltf = "1"
+
+[profile.release]
+opt-level = 3
+lto = false
+incremental = true
+
+strip = true
+panic = "abort"

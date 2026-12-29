@@ -1,0 +1,7 @@
+{
+  "id": "pt.exemplo.laboratoriofisica",
+  "name": "Laboratório de Física",
+  "version": "0.1.0",
+  "background_color": "#dfe4e8",
+  "window": { "width": 1500, "height": 900 }
+}

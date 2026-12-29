@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hello AppBuilder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Hello AppBuilder</h1>
+    <p class="muted">Plataforma: <b id="platform">?</b> · Contexto seguro: <b id="secure">?</b></p>
+
+    <section>
+      <p>Aberturas guardadas (localStorage): <b id="count">0</b></p>
+      <button id="btn-notify">Notificação</button>
+      <button id="btn-vibrate">Vibrar</button>
+      <button id="btn-save">Guardar ficheiro</button>
+      <button id="btn-sched">Notificar daqui a 1 minuto</button>
+      <button id="btn-daily">Lembrete diário (começa daqui a 1 min)</button>
+      <button id="btn-actions">Notificação com ações</button>
+      <button id="btn-sql">SQLite: contar +1</button>
+      <button id="btn-share">Partilhar</button>
+      <button id="btn-camera">Câmara</button>
+    </section>
+
+    <video id="video" playsinline muted hidden></video>
+    <pre id="log"></pre>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

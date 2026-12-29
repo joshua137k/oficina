@@ -1,0 +1,51 @@
+/* Estilo «arcada»: cantos retos, contornos grossos, cores chapadas, letra de máquina.
+   Todas as regras começam por html[data-ui="arcada"]: mexer aqui não estraga os outros estilos. */
+html[data-ui="arcada"] { --ui-cartao: #14121c; --ui-cartao-borda: 2px solid #f2e9d0; --ui-cartao-raio: 0px; --ui-painel: #14121c; --ui-painel-borda: 3px solid #f2e9d0; --ui-painel-raio: 0px; }
+html[data-ui="arcada"] { --ui-letra: "Cascadia Mono", Consolas, "Roboto Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace; --ui-papel: #f2e9d0; --ui-negro: #14121c; --ui-fraco: #a9a3b8; }
+html[data-ui="arcada"] .ui-raiz { -webkit-font-smoothing: auto; text-transform: uppercase; }
+html[data-ui="arcada"] .ui-pastilha small,
+html[data-ui="arcada"] .ui-dados b { text-transform: none; }
+html[data-ui="arcada"] .ui-botao { text-transform: uppercase; color: var(--ui-negro); background: var(--ui-papel); border: 3px solid var(--ui-negro); border-radius: 0; box-shadow: 5px 5px 0 var(--ui-negro); transition: none; }
+html[data-ui="arcada"] .ui-botao > .ui-icone:not(:only-child) { display: none; }
+html[data-ui="arcada"] .ui-botao:hover { transform: translate(-1px, -1px); box-shadow: 6px 6px 0 var(--ui-negro); }
+html[data-ui="arcada"] .ui-botao:active { transform: translate(4px, 4px); box-shadow: 1px 1px 0 var(--ui-negro); }
+html[data-ui="arcada"] .ui-botao.principal { color: var(--ui-tinta); background: var(--ui-destaque); border-color: var(--ui-negro); box-shadow: 5px 5px 0 var(--ui-negro); }
+html[data-ui="arcada"] .ui-botao.perigo { color: #a31620; }
+html[data-ui="arcada"] .ui-ecras .ui-botao.principal::before { content: "\25B6"; font-size: .8em; }
+html[data-ui="arcada"] .ui-ecra.titulo { background: linear-gradient(90deg, #14121ce6 0 min(440px, 46%), #14121c00 0); }
+html[data-ui="arcada"] .ui-ecra.titulo .ui-cabeca h1 { font-size: clamp(28px, min(4.4vw, 10vh), 50px); line-height: 1.1; letter-spacing: 0; color: var(--ui-papel); text-shadow: 4px 4px 0 #000; }
+html[data-ui="arcada"] .ui-ecra.titulo .ui-cabeca h1 em { color: var(--ui-destaque); text-shadow: 4px 4px 0 #000; }
+html[data-ui="arcada"] .ui-ecra.titulo .ui-cabeca p { color: var(--ui-papel); text-shadow: none; text-transform: none; font-size: .9em; }
+html[data-ui="arcada"] .ui-ecra.janela { background: #14121cbf; }
+html[data-ui="arcada"] .ui-ecra.janela > .ui-caixa { background: #2a2638; border: 3px solid var(--ui-papel); outline: 3px solid var(--ui-negro); border-radius: 0; box-shadow: 10px 10px 0 #0009; }
+html[data-ui="arcada"] .ui-cabeca h1 { font-weight: 700; }
+html[data-ui="arcada"] .ui-simbolo { border-radius: 0; border: 3px solid var(--ui-negro); box-shadow: 4px 4px 0 var(--ui-negro); }
+html[data-ui="arcada"] .ui-dados div { background: var(--ui-negro); border-radius: 0; }
+html[data-ui="arcada"] .ui-escolha,
+html[data-ui="arcada"] .ui-campo input[type="text"],
+html[data-ui="arcada"] .ui-escolha button,
+html[data-ui="arcada"] .ui-interruptor,
+html[data-ui="arcada"] .ui-interruptor i,
+html[data-ui="arcada"] .ui-deslizador input,
+html[data-ui="arcada"] kbd.ui-tecla { border-radius: 0; }
+html[data-ui="arcada"] .ui-deslizador input::-webkit-slider-thumb { border-radius: 0; width: 14px; height: 22px; }
+html[data-ui="arcada"] .ui-pastilha,
+html[data-ui="arcada"] .ui-vidas,
+html[data-ui="arcada"] .ui-itens,
+html[data-ui="arcada"] .ui-moldura,
+html[data-ui="arcada"] .ui-aviso,
+html[data-ui="arcada"] .ui-dica,
+html[data-ui="arcada"] .ui-barra { background: var(--ui-negro); border: 2px solid var(--ui-papel); border-radius: 0; box-shadow: 4px 4px 0 #0008; }
+html[data-ui="arcada"] .ui-pastilha > .ui-bolha,
+html[data-ui="arcada"] .ui-barra i,
+html[data-ui="arcada"] .ui-itens button { border-radius: 0; }
+html[data-ui="arcada"] .ui-hud .ui-botao.redondo { border-radius: 0; box-shadow: 3px 3px 0 var(--ui-negro); }
+html[data-ui="arcada"] .ui-dica { text-transform: uppercase; }
+html[data-ui="arcada"] .ui-itens button.ativo { transform: none; }
+html[data-ui="arcada"] .ui-anuncio h2 { color: var(--ui-destaque); text-shadow: 4px 4px 0 #000; }
+@media (max-height: 520px) {
+  html[data-ui="arcada"] .ui-ecra.titulo .ui-cabeca h1 { font-size: 28px; }
+}
+@media (max-width: 620px) {
+  html[data-ui="arcada"] .ui-ecra.titulo { background: #05060ab8; }
+}

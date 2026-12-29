@@ -1,0 +1,15 @@
+{
+"mar": {"nome":"Mar","cor":"#2c6f9c"},
+"agua": {"nome":"Água doce","cor":"#4a9cc7"},
+"gelo": {"nome":"Gelo","cor":"#e9f1f6"},
+"tundra": {"nome":"Tundra","cor":"#a3a88a"},
+"taiga": {"nome":"Floresta boreal","cor":"#3f6b52"},
+"florestaTemperada": {"nome":"Floresta temperada","cor":"#4f8a3c"},
+"florestaHumidaTemperada": {"nome":"Floresta húmida temperada","cor":"#2f7048"},
+"matoMediterranico": {"nome":"Bosque e mato mediterrânico","cor":"#8f9a4a"},
+"pradaria": {"nome":"Pradaria e estepe","cor":"#b7b05c"},
+"deserto": {"nome":"Deserto","cor":"#dcc188"},
+"desertoFrio": {"nome":"Deserto frio","cor":"#c2b59b"},
+"savana": {"nome":"Savana e floresta seca","cor":"#c4a94a"},
+"florestaTropical": {"nome":"Floresta tropical húmida","cor":"#1f6b35"}
+}

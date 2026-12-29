@@ -1,0 +1,68 @@
+/* Estilo «papel»: pergaminho e letra com serifas, ao centro.
+   Todas as regras começam por html[data-ui="papel"]: mexer aqui não estraga os outros estilos. */
+html[data-ui="papel"] { --ui-cartao: #35261a12; --ui-cartao-borda: 1px solid #6b503380; --ui-cartao-raio: 2px; --ui-cartao-texto: #35261a; --ui-cartao-fraco: #6f5a43; --ui-cartao-realce: #7d2a22; --ui-painel: #eadcbc; --ui-painel-borda: 4px double #6b5033; --ui-painel-raio: 3px; --ui-painel-texto: #35261a; --ui-painel-realce: #7d2a22; }
+html[data-ui="papel"] { --ui-letra: "Palatino Linotype", "Book Antiqua", Palatino, "Noto Serif", "DejaVu Serif", Georgia, serif; --ui-folha: #eadcbc; --ui-tintaescura: #35261a; }
+html[data-ui="papel"] .ui-botao { font-weight: 600; letter-spacing: .03em; color: var(--ui-tintaescura); background: none; border: 0; border-radius: 0; box-shadow: none; }
+html[data-ui="papel"] .ui-botao > .ui-icone:not(:only-child) { display: none; }
+html[data-ui="papel"] .ui-botao:hover { transform: none; background: #35261a14; }
+html[data-ui="papel"] .ui-botao.principal { color: var(--ui-tintaescura); background: #35261a1c; box-shadow: none; font-weight: 700; }
+html[data-ui="papel"] .ui-ecras .ui-botao.principal::before { content: "\2756"; font-size: .8em; }
+html[data-ui="papel"] .ui-ecras .ui-botao.principal::after { content: "\2756"; font-size: .8em; }
+html[data-ui="papel"] .ui-botao.perigo { color: #8d1c1c; }
+html[data-ui="papel"] .ui-ecra.titulo { background: radial-gradient(ellipse at center, #1a100800 20%, #1a1008cc 100%); }
+html[data-ui="papel"] .ui-ecra.titulo > .ui-caixa,
+html[data-ui="papel"] .ui-ecra.janela > .ui-caixa {
+  --ui-fraco: #6f5a43; margin: auto; color: var(--ui-tintaescura);
+  background: radial-gradient(ellipse at center, #f4e9cd, var(--ui-folha) 70%, #d6c19a);
+  border: 1px solid #6b5033; outline: 4px double #6b5033; outline-offset: -9px; border-radius: 3px; box-shadow: 0 18px 50px #000a;
+}
+html[data-ui="papel"] .ui-ecra.titulo > .ui-caixa { width: min(400px, 100%); align-items: center; padding: 28px 30px; gap: 8px; }
+html[data-ui="papel"] .ui-ecra.titulo > .ui-caixa > :not(.ui-cabeca) { width: 100%; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca { text-align: center; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca h1 { font-size: clamp(28px, min(4.4vw, 9vh), 46px); line-height: 1.1; font-weight: 700; text-transform: none; color: var(--ui-tintaescura); text-shadow: none; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca h1 em { color: var(--ui-tintaescura); text-shadow: none; font-style: italic; font-weight: 400; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca p { max-width: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid #6b503366; color: var(--ui-fraco); text-shadow: none; font-style: italic; font-weight: 400; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-botoes { gap: 2px; }
+html[data-ui="papel"] .ui-ecra.titulo .ui-botao { justify-content: center; }
+html[data-ui="papel"] .ui-ecra .ui-rodape { text-align: center; color: var(--ui-fraco); text-shadow: none; }
+html[data-ui="papel"] .ui-ecra.janela { background: #1a1008a6; }
+html[data-ui="papel"] .ui-ecra.janela > .ui-caixa { padding: 28px 30px; }
+html[data-ui="papel"] .ui-ecra.janela .ui-botoes { gap: 2px; }
+html[data-ui="papel"] .ui-ecra .ui-erro { color: #8d1c1c; }
+html[data-ui="papel"] .ui-ecra .ui-erro.info { color: var(--ui-fraco); }
+html[data-ui="papel"] .ui-simbolo { background: #7d2a22; color: #f4e9cd; box-shadow: 0 0 0 4px var(--ui-folha), 0 0 0 5px #6b5033; }
+html[data-ui="papel"] .ui-dados div { background: none; border-block: 1px solid #6b503366; border-radius: 0; }
+html[data-ui="papel"] .ui-campo input[type="text"],
+html[data-ui="papel"] .ui-ecra .ui-escolha { color: var(--ui-tintaescura); background: #35261a12; border: 1px solid #6b503380; border-radius: 2px; }
+html[data-ui="papel"] .ui-ecra .ui-escolha button { color: var(--ui-fraco); border-radius: 1px; }
+html[data-ui="papel"] .ui-ecra .ui-escolha button[aria-pressed="true"] { color: #f4e9cd; background: var(--ui-tintaescura); }
+html[data-ui="papel"] .ui-interruptor { background: #35261a40; }
+html[data-ui="papel"] .ui-interruptor[aria-checked="true"] { background: #7d2a22; }
+html[data-ui="papel"] .ui-deslizador input { background: linear-gradient(90deg, #7d2a22 var(--p, 50%), #35261a30 var(--p, 50%)); }
+html[data-ui="papel"] .ui-deslizador input::-webkit-slider-thumb { background: var(--ui-tintaescura); }
+html[data-ui="papel"] .ui-ecra kbd.ui-tecla { color: var(--ui-tintaescura); background: #35261a12; border-color: #6b5033; border-radius: 2px; }
+html[data-ui="papel"] .ui-pastilha,
+html[data-ui="papel"] .ui-vidas,
+html[data-ui="papel"] .ui-aviso,
+html[data-ui="papel"] .ui-dica,
+html[data-ui="papel"] .ui-itens,
+html[data-ui="papel"] .ui-moldura,
+html[data-ui="papel"] .ui-hud .ui-botao.redondo {
+  color: var(--ui-tintaescura); background: var(--ui-folha); border: 1px solid #6b5033; border-radius: 2px; box-shadow: 0 3px 10px #0007;
+}
+html[data-ui="papel"] .ui-pastilha small,
+html[data-ui="papel"] .ui-itens button small { color: #6f5a43; }
+html[data-ui="papel"] .ui-pastilha > .ui-bolha { background: none; color: #7d2a22; }
+html[data-ui="papel"] .ui-vidas { color: #a02a22; }
+html[data-ui="papel"] .ui-aviso .ui-icone { color: #7d2a22; }
+html[data-ui="papel"] .ui-dica kbd.ui-tecla { color: var(--ui-tintaescura); background: #35261a12; border-color: #6b5033; }
+html[data-ui="papel"] .ui-itens button { background: #35261a14; border-radius: 2px; }
+html[data-ui="papel"] .ui-itens button.ativo { border-color: #7d2a22; }
+html[data-ui="papel"] .ui-anuncio h2 { font-weight: 700; text-transform: none; color: #f4e9cd; text-shadow: 0 3px 14px #000; }
+@media (max-height: 520px) {
+  html[data-ui="papel"] .ui-ecra.titulo > .ui-caixa,
+  html[data-ui="papel"] .ui-ecra.janela > .ui-caixa { padding: 14px 24px; }
+  html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca h1 { font-size: 26px; }
+  html[data-ui="papel"] .ui-ecra.titulo .ui-cabeca p { margin-top: 4px; padding-top: 4px; }
+  html[data-ui="papel"] .ui-ecra.titulo .ui-botao { min-height: 30px; }
+}

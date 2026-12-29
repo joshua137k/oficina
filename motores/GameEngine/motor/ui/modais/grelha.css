@@ -1,0 +1,44 @@
+/* Grelhas dos modais (mochila, loja, níveis). As cores vêm de --ui-cartao*, que cada estilo define. */
+.ui-grelha { display: grid; gap: 8px; max-height: 46vh; overflow: auto; padding: 3px; }
+.ui-grelha.lugares { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+.ui-grelha.artigos { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.ui-grelha.niveis { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+
+.ui-lugar, .ui-nivel, .ui-artigo {
+  font: inherit; color: var(--ui-cartao-texto); background: var(--ui-cartao);
+  border: var(--ui-cartao-borda); border-radius: var(--ui-cartao-raio);
+}
+.ui-lugar, .ui-nivel { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; cursor: pointer; }
+.ui-lugar { aspect-ratio: 1; font-size: 26px; }
+.ui-lugar.vazio { opacity: .45; }
+.ui-lugar[aria-pressed="true"] { outline: 2px solid var(--ui-destaque); outline-offset: 1px; }
+.ui-lugar small { position: absolute; right: 4px; bottom: 1px; font-size: 11px; font-weight: 700; }
+.ui-lugar .ui-cubo { width: 30px; height: 30px; }
+.ui-nivel { min-height: 60px; font-size: 20px; }
+.ui-nivel:disabled { opacity: .45; cursor: default; }
+.ui-nivel:not(:disabled):hover, .ui-lugar:hover { outline: 2px solid var(--ui-destaque); outline-offset: 1px; }
+.ui-estrelas { display: flex; gap: 1px; font-size: 11px; }
+.ui-estrelas i { display: grid; opacity: .22; }
+.ui-estrelas i.cheia { opacity: 1; color: var(--ui-cartao-realce); }
+.ui-teclas-ativas .ui-raiz .ui-lugar:focus, .ui-teclas-ativas .ui-raiz .ui-nivel:focus { outline: 3px solid var(--ui-destaque); outline-offset: 2px; }
+
+.ui-artigo { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 12px 10px; text-align: center; }
+.ui-artigo > i { display: grid; font-size: 30px; color: var(--ui-cartao-realce); }
+.ui-artigo > i .ui-cubo { width: 34px; height: 34px; }
+.ui-artigo > span { flex: 1; font-size: .85em; font-weight: 400; color: var(--ui-cartao-fraco); }
+.ui-ecra .ui-artigo .ui-botao { width: 100%; justify-content: center; min-height: 32px; padding: 3px 8px; animation: none; border: var(--ui-cartao-borda); }
+.ui-ecra .ui-artigo .ui-botao > .ui-icone { display: inline-block; }
+
+.ui-saldo { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 18px; }
+.ui-ficha { display: flex; flex-direction: column; gap: 2px; min-height: 3em; text-align: center; }
+.ui-ficha span { font-weight: 400; color: var(--ui-fraco); font-size: .92em; }
+
+@media (max-height: 520px) {
+  .ui-grelha { max-height: 40vh; gap: 6px; }
+  .ui-grelha.lugares { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+  .ui-lugar { font-size: 20px; }
+  .ui-nivel { min-height: 46px; font-size: 16px; }
+  .ui-artigo { padding: 6px; gap: 3px; }
+  .ui-artigo > i { font-size: 20px; }
+  .ui-ficha { min-height: 2.4em; }
+}
