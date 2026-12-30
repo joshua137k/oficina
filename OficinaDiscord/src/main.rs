@@ -1,6 +1,11 @@
 // OficinaDiscord: ponte externa em Rust puro (zero dependências) que liga jogos da Oficina
 // a correr no navegador (Chrome/Edge/Firefox) ao Discord Desktop via Named Pipe IPC.
+// Corre discretamente na bandeja do Windows sem abrir janela de consola.
 
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+#[cfg(target_os = "windows")]
+mod bandeja;
 mod discord_ipc;
 mod painel_html;
 
@@ -127,6 +132,22 @@ fn extrair_u64_json(json: &str, chave: &str) -> Option<u64> {
     digitos.parse::<u64>().ok()
 }
 
+/// Extrai um booleano simples de um JSON plano ("chave": true/false).
+fn extrair_bool_json(json: &str, chave: &str) -> Option<bool> {
+    let padrao = format!("\"{}\"", chave);
+    let pos = json.find(&padrao)?;
+    let resto = &json[pos + padrao.len()..];
+    let dois_pontos = resto.find(':')?;
+    let valor = resto[dois_pontos + 1..].trim_start();
+    if valor.starts_with("true") {
+        Some(true)
+    } else if valor.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Devolve o timestamp Unix atual em segundos.
 fn agora_unix() -> u64 {
     SystemTime::now()
@@ -200,8 +221,8 @@ fn ler_pedido(stream: &mut TcpStream) -> Option<(String, String, String)> {
     Some((metodo, caminho, corpo))
 }
 
-/// Processa cada ligação HTTP recebida em 127.0.0.1:6490.
-fn tratar_cliente(mut stream: TcpStream, estado: Arc<Mutex<EstadoPonte>>) {
+/// Processa cada ligação HTTP recebida na porta local.
+fn tratar_cliente(mut stream: TcpStream, estado: Arc<Mutex<EstadoPonte>>, porta: u16) {
     let Some((metodo, caminho, corpo)) = ler_pedido(&mut stream) else {
         return;
     };
@@ -220,10 +241,15 @@ fn tratar_cliente(mut stream: TcpStream, estado: Arc<Mutex<EstadoPonte>>) {
                 Some(a) => (a.jogo.as_str(), a.detalhe.as_str(), a.estado.as_str()),
                 None => ("", "", ""),
             };
+            #[cfg(target_os = "windows")]
+            let arranque = bandeja::arranque_ativo();
+            #[cfg(not(target_os = "windows"))]
+            let arranque = false;
             let json = format!(
-                "{{\"ok\":true,\"porta\":{},\"discordLigado\":{},\"appIdPadrao\":\"{}\",\"appIdAtivo\":\"{}\",\"jogo\":\"{}\",\"detalhe\":\"{}\",\"estado\":\"{}\",\"erro\":\"{}\"}}",
-                PORTA,
+                "{{\"ok\":true,\"porta\":{},\"discordLigado\":{},\"iniciarComWindows\":{},\"appIdPadrao\":\"{}\",\"appIdAtivo\":\"{}\",\"jogo\":\"{}\",\"detalhe\":\"{}\",\"estado\":\"{}\",\"erro\":\"{}\"}}",
+                porta,
                 e.discord_ligado,
+                arranque,
                 escapar_json(&e.app_id_padrao),
                 escapar_json(&e.app_id_ativo),
                 escapar_json(jogo),
@@ -270,6 +296,37 @@ fn tratar_cliente(mut stream: TcpStream, estado: Arc<Mutex<EstadoPonte>>) {
             e.app_id_padrao = novo_id;
             e.sujo = true;
             responder(stream, "200 OK", "application/json; charset=utf-8", "{\"ok\":true}");
+        }
+        ("POST", "/arranque") => {
+            let ativo = extrair_bool_json(&corpo, "ativo").unwrap_or(false);
+            #[cfg(target_os = "windows")]
+            let res = bandeja::definir_arranque(ativo);
+            #[cfg(not(target_os = "windows"))]
+            let res: Result<(), String> = Err("Só disponível no Windows.".to_string());
+            match res {
+                Ok(()) => responder(
+                    stream,
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    &format!("{{\"ok\":true,\"iniciarComWindows\":{ativo}}}"),
+                ),
+                Err(err) => responder(
+                    stream,
+                    "500 Internal Server Error",
+                    "application/json; charset=utf-8",
+                    &format!("{{\"ok\":false,\"erro\":\"{}\"}}", escapar_json(&err)),
+                ),
+            }
+        }
+        ("POST", "/sair") => {
+            responder(stream, "200 OK", "application/json; charset=utf-8", "{\"ok\":true}");
+            thread::spawn(|| {
+                thread::sleep(Duration::from_millis(120));
+                #[cfg(target_os = "windows")]
+                bandeja::pedir_saida();
+                #[cfg(not(target_os = "windows"))]
+                std::process::exit(0);
+            });
         }
         _ => {
             responder(stream, "404 Not Found", "application/json; charset=utf-8", "{\"erro\":\"rota desconhecida\"}");
@@ -372,47 +429,67 @@ fn ciclo_discord(estado: Arc<Mutex<EstadoPonte>>) {
     }
 }
 
-/// Abre o painel de estado no navegador padrão do Windows (se não for pedido modo silencioso).
-fn abrir_painel_no_browser() {
-    let url = format!("http://127.0.0.1:{PORTA}/");
+/// Abre o painel de estado no navegador padrão do Windows (sem piscar janela de consola).
+fn abrir_painel_no_browser(porta: u16) {
+    let url = format!("http://127.0.0.1:{porta}/");
     #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn();
+    bandeja::abrir_url(&url);
+}
+
+/// Lê a porta opcional passada via `--porta <num>`, mantendo 6490 como padrão.
+fn ler_porta_args() -> u16 {
+    let args: Vec<String> = std::env::args().collect();
+    for par in args.windows(2) {
+        if par[0] == "--porta" || par[0] == "--port" {
+            if let Ok(p) = par[1].parse::<u16>() {
+                if p > 0 {
+                    return p;
+                }
+            }
+        }
     }
+    PORTA
 }
 
 fn main() {
     let silencioso = std::env::args().any(|a| a == "--silencioso" || a == "--quiet");
+    let porta = ler_porta_args();
     let app_id = ler_app_id_config();
     let estado = Arc::new(Mutex::new(EstadoPonte::novo(app_id)));
 
-    let listener = match TcpListener::bind(("127.0.0.1", PORTA)) {
+    let listener = match TcpListener::bind(("127.0.0.1", porta)) {
         Ok(l) => l,
-        Err(e) => {
-            eprintln!("OficinaDiscord já está a correr ou a porta {PORTA} está ocupada: {e}");
+        Err(_) => {
+            // Já existe uma instância a correr em segundo plano: abre só o painel e sai.
             if !silencioso {
-                abrir_painel_no_browser();
+                abrir_painel_no_browser(porta);
             }
             return;
         }
     };
 
-    println!("OficinaDiscord ativo em http://127.0.0.1:{PORTA}/");
-    println!("Deixa esta janela aberta enquanto jogas jogos da Oficina no navegador.");
-
     let estado_ipc = Arc::clone(&estado);
     thread::spawn(move || ciclo_discord(estado_ipc));
 
+    let estado_http = Arc::clone(&estado);
+    thread::spawn(move || {
+        for ligacao in listener.incoming() {
+            if let Ok(stream) = ligacao {
+                let e = Arc::clone(&estado_http);
+                thread::spawn(move || tratar_cliente(stream, e, porta));
+            }
+        }
+    });
+
     if !silencioso {
-        abrir_painel_no_browser();
+        abrir_painel_no_browser(porta);
     }
 
-    for ligacao in listener.incoming() {
-        if let Ok(stream) = ligacao {
-            let e = Arc::clone(&estado);
-            thread::spawn(move || tratar_cliente(stream, e));
-        }
+    #[cfg(target_os = "windows")]
+    bandeja::correr_bandeja(porta);
+
+    #[cfg(not(target_os = "windows"))]
+    loop {
+        thread::sleep(Duration::from_secs(60));
     }
 }

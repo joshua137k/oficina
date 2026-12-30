@@ -83,7 +83,23 @@ pub const PAGINA: &str = r#"<!doctype html>
       cursor: pointer;
     }
     button.primario { background: var(--accent); border-color: var(--accent); color: #14171c; }
+    button.perigo { color: #f87171; border-color: rgba(248,113,113,0.35); margin-left: auto; }
     button:hover { filter: brightness(1.08); }
+    .linha-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      flex-direction: row;
+      color: var(--text);
+    }
+    .linha-toggle input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
     .erro { color: #f87171; font-size: 13px; min-height: 18px; }
   </style>
 </head>
@@ -95,13 +111,23 @@ pub const PAGINA: &str = r#"<!doctype html>
     </h1>
     <p class="sub" style="margin:0">
       Mostra automaticamente no Discord os jogos feitos na Oficina que abres no navegador.
-      Podes fechar este separador — basta manter a janela do programa aberta em segundo plano.
+      Podes fechar este separador — o programa fica discreto na bandeja junto ao relógio do Windows.
     </p>
 
     <div class="bloco">
       <span class="rotulo">Jogo atual</span>
       <div id="jogo" class="valor">Nenhum jogo da Oficina detetado</div>
       <div id="detalhe" class="sub">Abre um jogo feito na Oficina (ex.: Dobre) no navegador.</div>
+    </div>
+
+    <div class="bloco">
+      <label class="linha-toggle">
+        <span>
+          <strong>Iniciar automaticamente com o Windows</strong><br>
+          <span class="sub">Arranca em segundo plano quando ligas o PC (sem abrir janelas).</span>
+        </span>
+        <input id="chkArranque" type="checkbox">
+      </label>
     </div>
 
     <label>
@@ -113,6 +139,7 @@ pub const PAGINA: &str = r#"<!doctype html>
       <button type="button" class="primario" id="btGuardar">Guardar ID</button>
       <button type="button" id="btTestar">Testar «Dobre»</button>
       <button type="button" id="btLimpar">Limpar estado</button>
+      <button type="button" class="perigo" id="btSair">Encerrar</button>
     </div>
     <div id="erro" class="erro"></div>
   </main>
@@ -122,6 +149,7 @@ pub const PAGINA: &str = r#"<!doctype html>
     const elJogo = document.getElementById("jogo");
     const elDetalhe = document.getElementById("detalhe");
     const elAppId = document.getElementById("appId");
+    const elChkArranque = document.getElementById("chkArranque");
     const elErro = document.getElementById("erro");
     let preenchido = false;
 
@@ -131,6 +159,7 @@ pub const PAGINA: &str = r#"<!doctype html>
         const e = await r.json();
         elBadge.textContent = e.discordLigado ? "Discord ligado" : "A aguardar Discord";
         elBadge.className = "badge " + (e.discordLigado ? "ok" : "warn");
+        elChkArranque.checked = Boolean(e.iniciarComWindows);
         if (!preenchido && e.appIdPadrao) {
           elAppId.value = e.appIdPadrao;
           preenchido = true;
@@ -148,6 +177,23 @@ pub const PAGINA: &str = r#"<!doctype html>
         elBadge.className = "badge warn";
       }
     }
+
+    elChkArranque.onchange = async () => {
+      const r = await fetch("/arranque", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ativo: elChkArranque.checked }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok && j.erro) elErro.textContent = j.erro;
+      atualizar();
+    };
+
+    document.getElementById("btSair").onclick = async () => {
+      await fetch("/sair", { method: "POST" }).catch(() => {});
+      elBadge.textContent = "Encerrado";
+      elBadge.className = "badge warn";
+    };
 
     document.getElementById("btGuardar").onclick = async () => {
       await fetch("/config", {
