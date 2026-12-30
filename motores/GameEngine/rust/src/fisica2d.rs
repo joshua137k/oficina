@@ -6,6 +6,15 @@ use wasm_bindgen::prelude::*;
 /// Floats por corpo na saída: x, y, ângulo, 0.
 const PASSO: usize = 4;
 
+/// Uma junta 2D do jogo. `eixo`: onde o motor e os limites atuam (None: sem eixo motorizado).
+struct Junta2D {
+    tipo: u32,
+    h: ImpulseJointHandle,
+    corpos: [Option<RigidBodyHandle>; 2],
+    eixo: Option<JointAxis>,
+    mao: Option<RigidBodyHandle>,
+}
+
 /// Mundo de física 2D. Os corpos são identificados por um número (id).
 #[wasm_bindgen]
 pub struct Mundo2D {
@@ -19,6 +28,9 @@ pub struct Mundo2D {
     toques_personagem: Vec<(u32, u32, u32)>,
     eventos: Vec<u32>,
     controlador: KinematicCharacterController,
+    juntas: Vec<Option<Junta2D>>,
+    chao: Option<RigidBodyHandle>,
+    empurrados: Vec<RigidBodyHandle>,
 }
 
 #[wasm_bindgen]
@@ -38,7 +50,15 @@ impl Mundo2D {
             toques_personagem: Vec::new(),
             eventos: Vec::new(),
             controlador: KinematicCharacterController::default(),
+            juntas: Vec::new(),
+            chao: None,
+            empurrados: Vec::new(),
         }
+    }
+
+    /// Muda a gravidade do mundo 2D em tempo real (ex.: [0, 0] para espaço, [0, 15] para invertida).
+    pub fn gravidade(&mut self, gx: f32, gy: f32) {
+        self.mundo.gravity = Vector::new(gx, gy);
     }
 
     /// p = [tipo, forma, x, y, ângulo, a, b, densidade, atrito, ressalto, sensor, travarRotação, ccd]
@@ -87,6 +107,11 @@ impl Mundo2D {
 
     pub fn remover(&mut self, id: u32) {
         if let Some((h, _)) = self.corpos.get_mut(id as usize).and_then(Option::take) {
+            for j in 0..self.juntas.len() as u32 {
+                if self.junta(j).is_some_and(|x| x.corpos.contains(&Some(h))) {
+                    self.remover_junta(j);
+                }
+            }
             self.mundo.remove_body(h);
             self.livres.push(id);
             self.pares.retain(|p| p.0 != id && p.1 != id);
@@ -95,7 +120,15 @@ impl Mundo2D {
 
     pub fn passo(&mut self, dt: f32) {
         self.mundo.integration_parameters.dt = dt;
+        self.mundo.integration_parameters.num_internal_pgs_iterations =
+            if self.juntas.iter().any(Option::is_some) { 6 } else { 1 };
         self.mundo.step();
+        for h in self.empurrados.drain(..) {
+            if let Some(b) = self.mundo.bodies.get_mut(h) {
+                b.reset_forces(false);
+                b.reset_torques(false);
+            }
+        }
         for (i, c) in self.corpos.iter().enumerate() {
             let Some((h, _)) = c else { continue };
             let b = &self.mundo.bodies[*h];
@@ -146,9 +179,223 @@ impl Mundo2D {
         }
     }
 
+    pub fn velocidade_angular(&mut self, id: u32, w: f32) {
+        if let Some(h) = self.corpo(id) {
+            self.mundo.bodies[h].set_angvel(w, true);
+        }
+    }
+
     pub fn impulso(&mut self, id: u32, x: f32, y: f32) {
         if let Some(h) = self.corpo(id) {
             self.mundo.bodies[h].apply_impulse(Vector::new(x, y), true);
+        }
+    }
+
+    /// Impulso num ponto do mundo (x, y): também faz rodar o corpo.
+    pub fn impulso_em(&mut self, id: u32, x: f32, y: f32, px: f32, py: f32) {
+        if let Some(h) = self.corpo(id) {
+            self.mundo.bodies[h].apply_impulse_at_point(Vector::new(x, y), Vector::new(px, py), true);
+        }
+    }
+
+    /// Impulso angular (N·m·s).
+    pub fn impulso_rodar(&mut self, id: u32, b: f32) {
+        if let Some(h) = self.corpo(id) {
+            self.mundo.bodies[h].apply_torque_impulse(b, true);
+        }
+    }
+
+    /// Força constante durante o próximo passo, no centro ou num ponto do mundo (`no_ponto`), mais um binário.
+    #[allow(clippy::too_many_arguments)]
+    pub fn forca(&mut self, id: u32, x: f32, y: f32, no_ponto: bool, px: f32, py: f32, binario: f32) {
+        if let Some(h) = self.corpo(id) {
+            let (c, fo) = (&mut self.mundo.bodies[h], Vector::new(x, y));
+            if no_ponto {
+                c.add_force_at_point(fo, Vector::new(px, py), true);
+            } else {
+                c.add_force(fo, true);
+            }
+            if binario != 0.0 {
+                c.add_torque(binario, true);
+            }
+            self.empurrados.push(h);
+        }
+    }
+
+    /// Amortecimento linear e angular (travão do ar/água, 1/s).
+    pub fn amortecer(&mut self, id: u32, linear: f32, angular: f32) {
+        if let Some(h) = self.corpo(id) {
+            self.mundo.bodies[h].set_linear_damping(linear.max(0.0));
+            self.mundo.bodies[h].set_angular_damping(angular.max(0.0));
+        }
+    }
+
+    /// Multiplicador de gravidade neste corpo (0 = flutua, -1 = sobe como balão).
+    pub fn escala_gravidade(&mut self, id: u32, escala: f32) {
+        if let Some(h) = self.corpo(id) {
+            self.mundo.bodies[h].set_gravity_scale(escala, true);
+        }
+    }
+
+    /// Corpos da mesma equipa (1 a 31) não chocam entre si. 0: chocam com todos.
+    pub fn equipa(&mut self, id: u32, n: u32) {
+        let Some(h) = self.corpo(id) else { return };
+        let g = if n == 0 || n > 31 {
+            InteractionGroups::all()
+        } else {
+            InteractionGroups::new(
+                Group::from_bits_truncate(1 << n),
+                Group::from_bits_truncate(!(1 << n)),
+                InteractionTestMode::And,
+            )
+        };
+        for c in self.mundo.bodies[h].colliders().to_vec() {
+            self.mundo.colliders[c].set_collision_groups(g);
+        }
+    }
+
+    pub fn massa(&self, id: u32) -> f32 {
+        self.corpo(id)
+            .map_or(0.0, |h| if self.mundo.bodies[h].is_dynamic() { self.mundo.bodies[h].mass() } else { 0.0 })
+    }
+
+    /// Devolve o id do primeiro corpo dinâmico que contém o ponto (x, y), ou -1.
+    pub fn em_ponto(&self, x: f32, y: f32) -> i32 {
+        let p = Vector::new(x, y);
+        let filtro = QueryFilter::only_dynamic().exclude_sensors();
+        let qp = self.mundo.query_pipeline_with_filter(filtro);
+        for (ch, col) in qp.intersect_point(p) {
+            let _ = ch;
+            return col.user_data as i32;
+        }
+        -1
+    }
+
+    /// p = [tipo, suporte (-1: mundo), peça, x, y (âncora 1), ex, ey (eixo), chocam, x2, y2 (âncora 2), comprimento, rigidez, amortecimento]
+    /// tipo: 0 soldada, 1 dobradiça, 2 calha, 3 corda, 4 mola.
+    pub fn criar_junta(&mut self, p: &[f32]) -> i32 {
+        let suporte = if p[1] < 0.0 { None } else { self.corpo(p[1] as u32) };
+        let peca = if p[2] < 0.0 { None } else { self.corpo(p[2] as u32) };
+        let (Some(b), true) = (peca, p[1] < 0.0 || suporte.is_some()) else { return -1 };
+        if suporte == Some(b) {
+            return -1;
+        }
+        let a = suporte.unwrap_or_else(|| self.chao());
+        let p1 = Vector::new(p[3], p[4]);
+        let p2 = Vector::new(p[8], p[9]);
+        let mut eixo_vec = Vector::new(p[5], p[6]);
+        if eixo_vec.length() < 1e-6 {
+            eixo_vec = Vector::X;
+        } else {
+            eixo_vec = eixo_vec.normalize();
+        }
+        let tipo = p[0] as u32;
+        let pa = *self.mundo.bodies[a].position();
+        let pb = *self.mundo.bodies[b].position();
+        let la1 = pa.inverse_transform_point(p1);
+        let la2 = pb.inverse_transform_point(if tipo == 3 || tipo == 4 { p2 } else { p1 });
+
+        let mut j: GenericJoint = match tipo {
+            0 => FixedJointBuilder::new()
+                .local_frame1(pa.inverse() * Pose::translation(p1.x, p1.y))
+                .local_frame2(pb.inverse() * Pose::translation(p1.x, p1.y))
+                .build()
+                .into(),
+            1 => RevoluteJointBuilder::new().local_anchor1(la1).local_anchor2(la2).build().into(),
+            2 => {
+                let eixo_local = (pa.rotation.inverse() * eixo_vec).normalize_or_zero();
+                let dir = if eixo_local.length_squared() > 1e-6 { eixo_local } else { Vector::X };
+                PrismaticJointBuilder::new(dir).local_anchor1(la1).local_anchor2(la2).build().into()
+            }
+            3 => {
+                let comp = if p[10] > 0.0 { p[10] } else { (p2 - p1).length().max(0.01) };
+                RopeJointBuilder::new(comp).local_anchor1(la1).local_anchor2(la2).build().into()
+            }
+            _ => {
+                let comp = if p[10] > 0.0 { p[10] } else { (p2 - p1).length().max(0.01) };
+                let rig = if p[11] > 0.0 { p[11] } else { 40.0 };
+                let amort = if p[12] >= 0.0 { p[12] } else { 4.0 };
+                SpringJointBuilder::new(comp, rig, amort)
+                    .local_anchor1(la1)
+                    .local_anchor2(la2)
+                    .build()
+                    .into()
+            }
+        };
+        j.set_contacts_enabled(p[7] > 0.0);
+        let eixo = match tipo {
+            1 => Some(JointAxis::AngX),
+            2 => Some(JointAxis::LinX),
+            _ => None,
+        };
+        self.guardar_junta(j, tipo, [suporte, Some(b)], (a, b), eixo) as i32
+    }
+
+    /// modo: 0 solto, 1 velocidade (rad/s ou m/s), 2 posição (rad ou m).
+    pub fn junta_motor(&mut self, id: u32, modo: u32, alvo: f32, forca: f32, rigidez: f32, amortecimento: f32) {
+        let Some((h, Some(e))) = self.junta(id).map(|j| (j.h, j.eixo)) else { return };
+        let Some(j) = self.mundo.impulse_joints.get_mut(h, true) else { return };
+        let d = &mut j.data;
+        d.set_motor_model(e, MotorModel::ForceBased);
+        match modo {
+            0 => {
+                d.motor_axes.remove(e.into());
+            }
+            1 => {
+                d.set_motor_velocity(e, alvo, amortecimento.max(0.1)).set_motor_max_force(e, forca.max(0.0));
+            }
+            _ => {
+                d.set_motor_position(e, alvo, rigidez.max(0.1), amortecimento.max(0.1))
+                    .set_motor_max_force(e, forca.max(0.0));
+            }
+        }
+    }
+
+    pub fn junta_limites(&mut self, id: u32, min: f32, max: f32) {
+        let Some((h, Some(e))) = self.junta(id).map(|j| (j.h, j.eixo)) else { return };
+        let Some(j) = self.mundo.impulse_joints.get_mut(h, true) else { return };
+        if min <= max {
+            j.data.set_limits(e, [min, max]);
+        } else {
+            j.data.limit_axes.remove(e.into());
+        }
+    }
+
+    /// Puxa um ponto do mundo no corpo dinâmico com uma mola suave (MaoDoRato2D).
+    #[allow(clippy::too_many_arguments)]
+    pub fn agarrar(&mut self, id: u32, x: f32, y: f32, forca: f32, rigidez: f32, amortecimento: f32) -> i32 {
+        let Some(b) = self.corpo(id) else { return -1 };
+        if !self.mundo.bodies[b].is_dynamic() {
+            return -1;
+        }
+        let p = Vector::new(x, y);
+        let mao = self
+            .mundo
+            .insert_body(RigidBodyBuilder::kinematic_position_based().can_sleep(false).translation(p));
+        let mut j = GenericJointBuilder::new(JointAxesMask::empty())
+            .local_anchor2(self.mundo.bodies[b].position().inverse_transform_point(p))
+            .build();
+        for e in [JointAxis::LinX, JointAxis::LinY] {
+            j.set_motor_model(e, MotorModel::ForceBased)
+                .set_motor(e, 0.0, 0.0, rigidez, amortecimento)
+                .set_motor_max_force(e, forca);
+        }
+        let i = self.guardar_junta(j, 7, [None, Some(b)], (mao, b), None);
+        self.juntas[i as usize].as_mut().unwrap().mao = Some(mao);
+        i as i32
+    }
+
+    pub fn junta_puxar(&mut self, id: u32, x: f32, y: f32) {
+        if let Some(m) = self.junta(id).and_then(|j| j.mao) {
+            self.mundo.bodies[m].set_next_kinematic_translation(Vector::new(x, y));
+        }
+    }
+
+    pub fn remover_junta(&mut self, id: u32) {
+        let Some(j) = self.juntas.get_mut(id as usize).and_then(Option::take) else { return };
+        self.mundo.impulse_joints.remove(j.h, true);
+        if let Some(m) = j.mao {
+            self.mundo.remove_body(m);
         }
     }
 
@@ -201,7 +448,8 @@ impl Mundo2D {
                 &mut self.mundo.colliders,
                 filtro,
             );
-            self.controlador.solve_character_collision_impulses(dt, &mut consultas, &*forma, massa, batidas.iter());
+            self.controlador
+                .solve_character_collision_impulses(dt, &mut consultas, &*forma, massa, batidas.iter());
         }
         let alvo = self.mundo.bodies[h].translation() + mov.translation;
         self.mundo.bodies[h].set_next_kinematic_translation(alvo);
@@ -232,6 +480,33 @@ impl Mundo2D {
 impl Mundo2D {
     fn corpo(&self, id: u32) -> Option<RigidBodyHandle> {
         self.corpos.get(id as usize).copied().flatten().map(|c| c.0)
+    }
+
+    fn junta(&self, id: u32) -> Option<&Junta2D> {
+        self.juntas.get(id as usize).and_then(Option::as_ref)
+    }
+
+    fn chao(&mut self) -> RigidBodyHandle {
+        *self.chao.get_or_insert_with(|| self.mundo.insert_body(RigidBodyBuilder::fixed()))
+    }
+
+    fn guardar_junta(
+        &mut self,
+        j: GenericJoint,
+        tipo: u32,
+        corpos: [Option<RigidBodyHandle>; 2],
+        par: (RigidBodyHandle, RigidBodyHandle),
+        eixo: Option<JointAxis>,
+    ) -> u32 {
+        let h = self.mundo.impulse_joints.insert(par.0, par.1, j, true);
+        let item = Junta2D { tipo, h, corpos, eixo, mao: None };
+        let i = self.juntas.iter().position(Option::is_none).unwrap_or(self.juntas.len());
+        if i == self.juntas.len() {
+            self.juntas.push(Some(item));
+        } else {
+            self.juntas[i] = Some(item);
+        }
+        i as u32
     }
 
     fn escrever(&mut self, i: usize, e: [f32; 3]) {

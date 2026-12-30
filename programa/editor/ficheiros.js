@@ -211,7 +211,9 @@ export function painelFicheiros(acoes) {
             opcoes: [
               { valor: "No3D", texto: "Um nó 3D (níveis, objetos)" },
               { valor: "No2D", texto: "Um nó 2D (níveis e objetos 2D)" },
+              { valor: "Camara2D", texto: "Uma câmara 2D (enquadramento reutilizável)" },
               { valor: "Personagem2D", texto: "Um personagem 2D" },
+              { valor: "Inimigo2D", texto: "Um inimigo 2D (patrulha e perseguição)" },
               { valor: "CorpoDinamico2D", texto: "Um corpo 2D que cai" },
               { valor: "Area2D", texto: "Uma área 2D (moedas, portais)" },
               { valor: "CorpoDinamico", texto: "Um corpo 3D que cai (caixas, bolas)" },

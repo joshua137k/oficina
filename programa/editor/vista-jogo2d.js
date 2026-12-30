@@ -28,6 +28,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
   let ativo = false;
   let sel = [];
   let isolados = null;
+  let camaraSeguida = null;
   let gesto = null;
   let espaco = false;
   let ferramenta = "mover";
@@ -244,26 +245,96 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
           g.setLineDash([6, 4]);
           g.lineWidth = escolhido ? 2 : 1.25;
           g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+          const zmX = Math.max(0, n.zonaMorta?.[0] ?? 0);
+          const zmY = Math.max(0, n.zonaMorta?.[1] ?? 0);
+          if (zmX > 0 || zmY > 0) {
+            g.strokeStyle = "rgba(56, 189, 248, 0.65)";
+            g.setLineDash([3, 3]);
+            g.strokeRect(
+              cx - zmX * pxPorMetro,
+              cy - zmY * pxPorMetro,
+              zmX * 2 * pxPorMetro,
+              zmY * 2 * pxPorMetro,
+            );
+          }
           if (n.limitar) {
             const [x0, y0] = mundoParaEcra(n.limitesX[0], n.limitesY[1]);
             const [x1, y1] = mundoParaEcra(n.limitesX[1], n.limitesY[0]);
             g.strokeStyle = "rgba(255, 150, 60, 0.45)";
+            g.setLineDash([6, 4]);
             g.strokeRect(x0, y0, x1 - x0, y1 - y0);
           }
           g.setLineDash([]);
         } else if (n instanceof C.Luz2D) {
           const rr = n.raio * pxPorMetro;
-          g.strokeStyle = escolhido ? cores.ativo : "rgba(255, 207, 134, 0.4)";
+          g.strokeStyle = escolhido ? cores.ativo : "rgba(255, 207, 134, 0.45)";
           g.setLineDash([4, 4]);
           g.lineWidth = escolhido ? 1.8 : 1;
           g.beginPath();
-          g.arc(cx, cy, rr, 0, Math.PI * 2);
+          if ((n.abertura ?? 360) < 359.5) {
+            const dirTela = -n.mundo2d.rot;
+            const meia = ((n.abertura ?? 60) * Math.PI) / 360;
+            g.moveTo(cx, cy);
+            g.arc(cx, cy, rr, dirTela - meia, dirTela + meia);
+            g.closePath();
+          } else {
+            g.arc(cx, cy, rr, 0, Math.PI * 2);
+          }
           g.stroke();
           g.setLineDash([]);
           g.fillStyle = n.cor;
           g.beginPath();
           g.arc(cx, cy, 5, 0, Math.PI * 2);
           g.fill();
+        } else if (n instanceof C.LuzDirecional2D) {
+          const angMundo = ((n.angulo + (n.mundo2d.rot * 180) / Math.PI) * Math.PI) / 180;
+          // a luz vem de angMundo e aponta para o sentido oposto
+          const dx = -Math.cos(angMundo);
+          const dy = Math.sin(angMundo); // Y invertido no ecrã
+          g.strokeStyle = escolhido ? cores.ativo : n.cor || "#fff2d6";
+          g.lineWidth = escolhido ? 2 : 1.5;
+          g.beginPath();
+          g.arc(cx, cy, 8, 0, Math.PI * 2);
+          g.stroke();
+          for (const off of [-10, 0, 10]) {
+            const px = cx - dy * off;
+            const py = cy + dx * off;
+            g.beginPath();
+            g.moveTo(px + dx * 12, py + dy * 12);
+            g.lineTo(px + dx * 34, py + dy * 34);
+            g.stroke();
+          }
+        } else if (n instanceof C.Ambiente2D) {
+          g.strokeStyle = escolhido ? cores.ativo : "rgba(129, 140, 248, 0.7)";
+          g.lineWidth = escolhido ? 2 : 1.3;
+          g.beginPath();
+          g.arc(cx, cy, 10, 0, Math.PI * 2);
+          g.stroke();
+        } else if (n instanceof C.Junta2D) {
+          const [sup, pec] = n.corpos();
+          g.strokeStyle = escolhido ? cores.ativo : "#38bdf8";
+          g.lineWidth = escolhido ? 2.2 : 1.5;
+          g.setLineDash([4, 3]);
+          for (const ligado of [sup, pec]) {
+            if (!ligado) continue;
+            const [lx, ly] = mundoParaEcra(ligado.mundo2d.x, ligado.mundo2d.y);
+            g.beginPath();
+            g.moveTo(cx, cy);
+            g.lineTo(lx, ly);
+            g.stroke();
+          }
+          g.setLineDash([]);
+          g.fillStyle = "#fbbf24";
+          g.beginPath();
+          g.arc(cx, cy, 5.5, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = "#0f172a";
+          g.lineWidth = 1.5;
+          g.stroke();
+        } else if (n instanceof C.MaoDoRato2D || n instanceof C.Dialogo2D) {
+          g.strokeStyle = escolhido ? cores.ativo : n instanceof C.Dialogo2D ? "#38bdf8" : "#fbbf24";
+          g.lineWidth = escolhido ? 2 : 1.4;
+          g.strokeRect(cx - 10, cy - 8, 20, 16);
         } else if (n instanceof C.Raio2D) {
           const m = n.mundo2d;
           const cos = Math.cos(m.rot);
@@ -370,13 +441,16 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
           n instanceof C.CorpoDinamico2D ||
           n instanceof C.CorpoAnimado2D ||
           n instanceof C.Personagem2D ||
+          n instanceof C.Inimigo2D ||
           n instanceof C.Area2D
         ) {
           g.strokeStyle = escolhido
             ? cores.ativo
             : n instanceof C.Area2D
               ? "rgba(255, 196, 80, 0.7)"
-              : cores.fisica;
+              : n instanceof C.Inimigo2D
+                ? "rgba(248, 113, 113, 0.85)"
+                : cores.fisica;
           g.lineWidth = escolhido ? 2 : 1.25;
           if (n.forma === "bola") {
             g.beginPath();
@@ -384,6 +458,25 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
             g.stroke();
           } else {
             g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+          }
+          if (n instanceof C.Inimigo2D && escolhido) {
+            if (n.visao > 0) {
+              g.strokeStyle = "rgba(248, 113, 113, 0.35)";
+              g.setLineDash([5, 4]);
+              g.beginPath();
+              g.arc(cx, cy, n.visao * pxPorMetro, 0, Math.PI * 2);
+              g.stroke();
+            }
+            if (n.patrulha > 0) {
+              const pPx = n.patrulha * pxPorMetro;
+              g.strokeStyle = "rgba(251, 191, 36, 0.7)";
+              g.setLineDash([4, 3]);
+              g.beginPath();
+              g.moveTo(cx - pPx, cy + bh / 2 + 6);
+              g.lineTo(cx + pPx, cy + bh / 2 + 6);
+              g.stroke();
+            }
+            g.setLineDash([]);
           }
         }
 
@@ -515,7 +608,14 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     const ex = e.clientX - r.left;
     const ey = e.clientY - r.top;
     if (gesto.tipo === "pan" || gesto.tipo === "pan-ou-menu") {
-      if (Math.hypot(ex - gesto.ex, ey - gesto.ey) > 4) gesto.moveu = true;
+      if (Math.hypot(ex - gesto.ex, ey - gesto.ey) > 4) {
+        gesto.moveu = true;
+        if (camaraSeguida) {
+          camaraSeguida = null;
+          render2d.camara.rotacao = 0;
+          vista.ao.camara?.(null);
+        }
+      }
       const pxPorMetro = (palco.clientHeight || 1) / render2d.camara.altura;
       render2d.camara.x = gesto.cx - (ex - gesto.ex) / pxPorMetro;
       render2d.camara.y = gesto.cy + (ey - gesto.ey) / pxPorMetro;
@@ -603,6 +703,11 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     (e) => {
       if (!ativo || !render2d) return;
       e.preventDefault();
+      if (camaraSeguida) {
+        camaraSeguida = null;
+        render2d.camara.rotacao = 0;
+        vista.ao.camara?.(null);
+      }
       const fator = e.deltaY > 0 ? 1.12 : 1 / 1.12;
       render2d.camara.altura = Math.max(2, Math.min(200, render2d.camara.altura * fator));
     },
@@ -627,6 +732,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     },
     entrar(novaRaiz) {
       raiz = novaRaiz;
+      camaraSeguida = null;
       ativo = !!(raiz && raiz instanceof C.No2D);
       palco.style.display = ativo ? "block" : "none";
       document.body.classList.toggle("vista-jogo-2d", ativo);
@@ -676,15 +782,39 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       const alt = Math.max(y1 - y0, (x1 - x0) / aspeto) * 1.35;
       render2d.camara.altura = Math.max(4, Math.min(180, alt));
     },
+    olhar() {
+      const r = garantirRender();
+      return {
+        pos: [+r.camara.x.toFixed(3), +r.camara.y.toFixed(3)],
+        altura: +r.camara.altura.toFixed(2),
+      };
+    },
     pelaCamara(id) {
+      if (!render2d) return;
+      camaraSeguida = id ?? null;
+      if (!id) {
+        render2d.camara.rotacao = 0;
+        return;
+      }
       const cam = nos.get(id);
-      if (!cam || !(cam instanceof C.Camara2D) || !render2d) return;
+      if (!cam || !(cam instanceof C.Camara2D)) {
+        camaraSeguida = null;
+        return;
+      }
       const m = cam.mundo2d;
-      render2d.camara.x = m.x;
-      render2d.camara.y = m.y;
-      render2d.camara.altura = cam.altura;
+      render2d.camara.x = m.x + (cam.desvio?.[0] ?? 0);
+      render2d.camara.y = m.y + (cam.desvio?.[1] ?? 0);
+      render2d.camara.altura = cam.alturaReal;
       render2d.camara.rotacao = m.rot;
-      aplicarCamaraDaCena();
+      render2d.fundo = cam.fundo;
+      const c = cam.ambiente;
+      if (typeof c === "string" && c.startsWith("#") && c.length === 7) {
+        render2d.ambiente = [
+          parseInt(c.slice(1, 3), 16) / 255,
+          parseInt(c.slice(3, 5), 16) / 255,
+          parseInt(c.slice(5, 7), 16) / 255,
+        ];
+      }
     },
     sitioEm(ex, ey) {
       const [wx, wy] = ecraParaMundo(ex, ey);
@@ -730,7 +860,20 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       if (!ativo || !render2d || !raiz) return;
       ajustarTamanho();
       tempo += dt;
+      if (camaraSeguida) {
+        const cam = nos.get(camaraSeguida);
+        if (cam && cam instanceof C.Camara2D) {
+          const m = cam.mundo2d;
+          render2d.camara.x = m.x + (cam.desvio?.[0] ?? 0);
+          render2d.camara.y = m.y + (cam.desvio?.[1] ?? 0);
+          render2d.camara.altura = cam.alturaReal;
+          render2d.camara.rotacao = m.rot;
+        } else {
+          camaraSeguida = null;
+        }
+      }
       aplicarCamaraDaCena();
+      render2d.efeito = null;
       render2d.comecar(tempo);
       desenharArvore2d(raiz, dt);
       render2d.apresentar();

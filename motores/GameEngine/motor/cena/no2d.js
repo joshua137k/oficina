@@ -54,13 +54,20 @@ export class No2D extends NoCena {
       rotulo: "Camada",
       dica: "Ordem de desenho (Z): números maiores ficam à frente.",
     },
+    ordenarPorY: {
+      tipo: "sim",
+      valor: false,
+      grupo: "Lugar",
+      rotulo: "Ordenar por Y (RPG)",
+      dica: "Em jogos vistos de cima (RPG), quem está mais abaixo (Y menor) desenha-se automaticamente à frente.",
+    },
   };
-  static leves = ["pos", "rot", "escala", "visivel", "camada"];
+  static leves = ["pos", "rot", "escala", "visivel", "camada", "ordenarPorY"];
 
   constructor(nome, props) {
     super(nome, props);
     this._pai2 = null;
-    this._tMundo = { x: 0, y: 0, rot: 0, sx: 1, sy: 1, camada: 0 };
+    this._tMundo = { x: 0, y: 0, rot: 0, sx: 1, sy: 1, camada: 0, ySort: false };
   }
 
   get x() {
@@ -76,7 +83,7 @@ export class No2D extends NoCena {
     this.pos[1] = v;
   }
 
-  /** Transformação acumulada no mundo 2D: { x, y, rot (rad), sx, sy, camada }. */
+  /** Transformação acumulada no mundo 2D: { x, y, rot (rad), sx, sy, camada, ySort }. */
   get mundo2d() {
     const t = this._tMundo;
     const p = this._pai2;
@@ -87,7 +94,8 @@ export class No2D extends NoCena {
       t.rot = rx;
       t.sx = this.escala[0];
       t.sy = this.escala[1];
-      t.camada = this.camada;
+      t.ySort = !!this.ordenarPorY;
+      t.camada = t.ySort ? this.camada - Math.round(t.y * 20) * 0.0001 : this.camada;
       return t;
     }
     const pm = p.mundo2d;
@@ -100,7 +108,9 @@ export class No2D extends NoCena {
     t.rot = pm.rot + rx;
     t.sx = pm.sx * this.escala[0];
     t.sy = pm.sy * this.escala[1];
-    t.camada = pm.camada + this.camada;
+    t.ySort = !!this.ordenarPorY || !!pm.ySort;
+    const baseCamada = (pm.ySort ? pm.camada + Math.round(pm.y * 20) * 0.0001 : pm.camada) + this.camada;
+    t.camada = t.ySort ? baseCamada - Math.round(t.y * 20) * 0.0001 : baseCamada;
     return t;
   }
 

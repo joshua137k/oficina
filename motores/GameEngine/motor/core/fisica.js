@@ -86,36 +86,58 @@ export class Corpo {
     if (!this._aceita("impulso()", { x, y, z })) return;
     this.mundo.d3 ? this.mundo.w.impulso(this.id, x, y, z) : this.mundo.w.impulso(this.id, x, y);
   }
-  /** Empurrão num ponto do mundo (só 3D): também faz rodar. */
+  velocidadeAngular(w) {
+    if (!this._aceita("velocidadeAngular()", { w })) return;
+    if (!this.mundo.d3 && this.mundo.w.velocidade_angular) this.mundo.w.velocidade_angular(this.id, w);
+  }
+  /** Empurrão num ponto do mundo: também faz rodar. */
   impulsoEm(j, p) {
-    this.mundo.w.impulso_em(this.id, j[0], j[1], j[2], p[0], p[1], p[2]);
+    if (this.mundo.d3) this.mundo.w.impulso_em(this.id, j[0], j[1], j[2], p[0], p[1], p[2]);
+    else if (this.mundo.w.impulso_em) this.mundo.w.impulso_em(this.id, j[0], j[1], p[0], p[1]);
   }
-  /** Força durante este passo, em newtons (só 3D). Sem ponto, é no centro. Chama-a em cada passo. */
+  /** Impulso angular (2D: número; 3D: [bx, by, bz]). */
+  impulsoRodar(b) {
+    if (this.mundo.d3 && this.mundo.w.impulso_rodar) this.mundo.w.impulso_rodar(this.id, b[0], b[1], b[2]);
+    else if (!this.mundo.d3 && this.mundo.w.impulso_rodar)
+      this.mundo.w.impulso_rodar(this.id, Array.isArray(b) ? b[2] ?? b[0] : b);
+  }
+  /** Força durante este passo, em newtons. Sem ponto, é no centro. Chama-a em cada passo. */
   forca(f, p = null) {
-    this.mundo.w.forca(
-      this.id,
-      f[0],
-      f[1],
-      f[2],
-      !!p,
-      p?.[0] ?? 0,
-      p?.[1] ?? 0,
-      p?.[2] ?? 0,
-      0,
-      0,
-      0,
-    );
+    if (this.mundo.d3) {
+      this.mundo.w.forca(
+        this.id,
+        f[0],
+        f[1],
+        f[2],
+        !!p,
+        p?.[0] ?? 0,
+        p?.[1] ?? 0,
+        p?.[2] ?? 0,
+        0,
+        0,
+        0,
+      );
+    } else if (this.mundo.w.forca) {
+      this.mundo.w.forca(this.id, f[0], f[1], !!p, p?.[0] ?? 0, p?.[1] ?? 0, 0);
+    }
   }
-  /** Binário durante este passo, em N·m, à volta dos eixos do mundo (só 3D). */
+  /** Binário durante este passo, em N·m (2D: número; 3D: [bx, by, bz]). */
   binario(b) {
-    this.mundo.w.forca(this.id, 0, 0, 0, false, 0, 0, 0, b[0], b[1], b[2]);
+    if (this.mundo.d3) this.mundo.w.forca(this.id, 0, 0, 0, false, 0, 0, 0, b[0], b[1], b[2]);
+    else if (this.mundo.w.forca)
+      this.mundo.w.forca(this.id, 0, 0, false, 0, 0, Array.isArray(b) ? b[2] ?? b[0] : b);
   }
-  /** Travão do ar e do atrito interno, por segundo: 0 não trava, 1 perde 63% da velocidade em 1 s. Só 3D. */
+  /** Travão do ar e do atrito interno, por segundo: 0 não trava, 1 perde 63% da velocidade em 1 s. */
   amortecer(linear, angular = linear) {
     this.mundo.w.amortecer?.(this.id, linear, angular);
     return this;
   }
-  /** Corpos da mesma equipa (1 a 31) não chocam entre si; 0 choca com todos. Para as peças de uma máquina. Só 3D. */
+  /** Multiplicador de gravidade só neste corpo (2D: 0 = flutua, -1 = balão). */
+  escalaGravidade(escala) {
+    this.mundo.w.escala_gravidade?.(this.id, escala);
+    return this;
+  }
+  /** Corpos da mesma equipa (1 a 31) não chocam entre si; 0 choca com todos. Para as peças de uma máquina. */
   equipa(n) {
     this.mundo.w.equipa?.(this.id, n);
     return this;
@@ -190,6 +212,7 @@ export class Corpo {
 }
 
 const TIPOS_JUNTA = { soldada: 0, dobradica: 1, calha: 2, rotula: 3, cilindrica: 4, corda: 5 };
+const TIPOS_JUNTA_2D = { soldada: 0, dobradica: 1, calha: 2, corda: 3, mola: 4 };
 
 /** Uma ligação entre dois corpos. Cria-se com fisica.junta({...}). Ângulos em radianos, distâncias em metros. */
 export class Junta {
@@ -394,41 +417,86 @@ export class Fisica {
     return corpo;
   }
 
+  /** Muda a gravidade do mundo em tempo real (2D: [gx, gy]). */
+  definirGravidade(gx, gy) {
+    this.gravidade = [gx, gy];
+    if (!this.d3 && this.w.gravidade) this.w.gravidade(gx, gy);
+  }
+
+  /** Devolve o corpo dinâmico 2D sob o ponto (x, y), ou null. */
+  emPonto(x, y) {
+    if (this.d3 || !this.w.em_ponto) return null;
+    const id = this.w.em_ponto(x, y);
+    return id >= 0 ? (this.corpos[id] ?? null) : null;
+  }
+
   /**
-   * Liga dois corpos, no lugar onde estão agora. Só 3D. a: o suporte (null é o mundo). b: a peça.
-   * junta({ tipo: "dobradica", a: braco, b: mao, ponto: [x, y, z], eixo: [0, 0, 1], limites: [-1, 1], motor: { posicao: 0, forca: 80 } })
-   * tipo: "soldada", "dobradica", "calha", "rotula", "cilindrica" (roda e desliza), "corda" (ponto no suporte, ponto2 na peça, comprimento).
-   * Peças ligadas não chocam entre si, a não ser com chocam: true.
+   * Liga dois corpos, no lugar onde estão agora (2D e 3D). a: o suporte (null é o mundo). b: a peça.
+   * 3D: "soldada", "dobradica", "calha", "rotula", "cilindrica", "corda".
+   * 2D: "soldada", "dobradica", "calha", "corda", "mola".
    */
   junta({
     tipo = "dobradica",
     a = null,
     b,
     ponto = null,
-    eixo = [0, 1, 0],
+    eixo = null,
     ponto2 = null,
     comprimento = null,
+    rigidez = 40,
+    amortecimento = 4,
     limites = null,
     motor = null,
     chocam = false,
   }) {
-    if (!this.d3 || !this.w.criar_junta)
-      throw new Error(
-        this.d3
-          ? "o backoffice é antigo: corre «node ferramentas/motor.mjs atualizar»"
-          : "as juntas só existem na física 3D",
-      );
-    if (!(tipo in TIPOS_JUNTA)) throw new Error("tipo de junta desconhecido: " + tipo);
+    if (!this.w.criar_junta)
+      throw new Error("o backoffice é antigo: corre «node ferramentas/motor.mjs atualizar»");
     if (!b?.vivo || (a && !a.vivo)) throw new Error("a junta precisa de corpos vivos");
+    if (!this.d3) {
+      if (!(tipo in TIPOS_JUNTA_2D)) throw new Error("tipo de junta 2D desconhecido: " + tipo);
+      const centro = (c) => {
+        const e = c.estado();
+        return [e.x, e.y];
+      };
+      const p = ponto ?? centro(b);
+      const q = ponto2 ?? centro(b);
+      const ex = eixo ?? [1, 0];
+      const l = comprimento ?? Math.hypot(p[0] - q[0], p[1] - q[1]);
+      const id = this.w.criar_junta(
+        new Float32Array([
+          TIPOS_JUNTA_2D[tipo],
+          a ? a.id : -1,
+          b.id,
+          p[0],
+          p[1],
+          ex[0],
+          ex[1],
+          +chocam,
+          q[0],
+          q[1],
+          l,
+          rigidez,
+          amortecimento,
+        ]),
+      );
+      if (id < 0) throw new Error("a junta 2D não pôde ser criada");
+      const j = new Junta(this, id, [a, b]);
+      this.juntas.add(j);
+      if (limites) j.limites(limites[0], limites[1]);
+      if (motor) j.motor(motor);
+      return j;
+    }
+    if (!(tipo in TIPOS_JUNTA)) throw new Error("tipo de junta desconhecido: " + tipo);
     const centro = (c) => {
       const e = c.estado();
       return [e.x, e.y, e.z];
     };
     const p = ponto ?? centro(b);
     const q = ponto2 ?? centro(b);
+    const ex = eixo ?? [0, 1, 0];
     const l = comprimento ?? Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     const id = this.w.criar_junta(
-      new Float32Array([TIPOS_JUNTA[tipo], a ? a.id : -1, b.id, ...p, ...eixo, +chocam, ...q, l]),
+      new Float32Array([TIPOS_JUNTA[tipo], a ? a.id : -1, b.id, ...p, ...ex, +chocam, ...q, l]),
     );
     if (id < 0) throw new Error("a junta não pôde ser criada");
     const j = new Junta(this, id, [a, b]);
@@ -440,25 +508,26 @@ export class Fisica {
 
   /**
    * Agarra um corpo dinâmico por um ponto do mundo, com uma mola até «forca» newtons (rato, íman, mão).
-   * Devolve { puxar(x, y, z), estado(), remover() }.
+   * Devolve { puxar(x, y[, z]), estado(), remover() }.
    */
   agarrar(corpo, ponto, { forca = null, rigidez = null, amortecimento = null } = {}) {
-    const m = Math.max(corpo.massa, 1e-3);
+    if (!this.w.agarrar) return null;
+    const m = Math.max(corpo.massa || 1, 1e-3);
     const k = rigidez ?? m * 400;
-    const id = this.w.agarrar(
-      corpo.id,
-      ponto[0],
-      ponto[1],
-      ponto[2],
-      forca ?? m * 200,
-      k,
-      amortecimento ?? 2 * Math.sqrt(k * m),
-    );
+    const c = amortecimento ?? 2 * Math.sqrt(k * m);
+    const fMax = forca ?? m * 200;
+    const id = this.d3
+      ? this.w.agarrar(corpo.id, ponto[0], ponto[1], ponto[2], fMax, k, c)
+      : this.w.agarrar(corpo.id, ponto[0], ponto[1], fMax, k, c);
     if (id < 0) return null;
     const j = new Junta(this, id, [null, corpo]);
-    j.puxar = (x, y, z) => {
-      if (j.viva) this.w.junta_puxar(id, x, y, z);
-    };
+    j.puxar = this.d3
+      ? (x, y, z) => {
+          if (j.viva) this.w.junta_puxar(id, x, y, z);
+        }
+      : (x, y) => {
+          if (j.viva) this.w.junta_puxar(id, x, y);
+        };
     this.juntas.add(j);
     return j;
   }

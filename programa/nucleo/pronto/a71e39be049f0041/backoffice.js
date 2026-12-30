@@ -13,6 +13,29 @@ export class Mundo2D {
         wasm.__wbg_mundo2d_free(ptr, 0);
     }
     /**
+     * Puxa um ponto do mundo no corpo dinâmico com uma mola suave (MaoDoRato2D).
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     * @param {number} forca
+     * @param {number} rigidez
+     * @param {number} amortecimento
+     * @returns {number}
+     */
+    agarrar(id, x, y, forca, rigidez, amortecimento) {
+        const ret = wasm.mundo2d_agarrar(this.__wbg_ptr, id, x, y, forca, rigidez, amortecimento);
+        return ret;
+    }
+    /**
+     * Amortecimento linear e angular (travão do ar/água, 1/s).
+     * @param {number} id
+     * @param {number} linear
+     * @param {number} angular
+     */
+    amortecer(id, linear, angular) {
+        wasm.mundo2d_amortecer(this.__wbg_ptr, id, linear, angular);
+    }
+    /**
      * @returns {number}
      */
     comprimento() {
@@ -31,6 +54,44 @@ export class Mundo2D {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.mundo2d_criar(this.__wbg_ptr, ptr0, len0);
         return ret >>> 0;
+    }
+    /**
+     * p = [tipo, suporte (-1: mundo), peça, x, y (âncora 1), ex, ey (eixo), chocam, x2, y2 (âncora 2), comprimento, rigidez, amortecimento]
+     * tipo: 0 soldada, 1 dobradiça, 2 calha, 3 corda, 4 mola.
+     * @param {Float32Array | number[]} p
+     * @returns {number}
+     */
+    criar_junta(p) {
+        const ptr0 = passArrayF32ToWasm0(p, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.mundo2d_criar_junta(this.__wbg_ptr, ptr0, len0);
+        return ret;
+    }
+    /**
+     * Devolve o id do primeiro corpo dinâmico que contém o ponto (x, y), ou -1.
+     * @param {number} x
+     * @param {number} y
+     * @returns {number}
+     */
+    em_ponto(x, y) {
+        const ret = wasm.mundo2d_em_ponto(this.__wbg_ptr, x, y);
+        return ret;
+    }
+    /**
+     * Corpos da mesma equipa (1 a 31) não chocam entre si. 0: chocam com todos.
+     * @param {number} id
+     * @param {number} n
+     */
+    equipa(id, n) {
+        wasm.mundo2d_equipa(this.__wbg_ptr, id, n);
+    }
+    /**
+     * Multiplicador de gravidade neste corpo (0 = flutua, -1 = sobe como balão).
+     * @param {number} id
+     * @param {number} escala
+     */
+    escala_gravidade(id, escala) {
+        wasm.mundo2d_escala_gravidade(this.__wbg_ptr, id, escala);
     }
     /**
      * [x, y, ângulo, vx, vy, velocidade angular]
@@ -68,6 +129,27 @@ export class Mundo2D {
         }
     }
     /**
+     * Força constante durante o próximo passo, no centro ou num ponto do mundo (`no_ponto`), mais um binário.
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     * @param {boolean} no_ponto
+     * @param {number} px
+     * @param {number} py
+     * @param {number} binario
+     */
+    forca(id, x, y, no_ponto, px, py, binario) {
+        wasm.mundo2d_forca(this.__wbg_ptr, id, x, y, no_ponto, px, py, binario);
+    }
+    /**
+     * Muda a gravidade do mundo 2D em tempo real (ex.: [0, 0] para espaço, [0, 15] para invertida).
+     * @param {number} gx
+     * @param {number} gy
+     */
+    gravidade(gx, gy) {
+        wasm.mundo2d_gravidade(this.__wbg_ptr, gx, gy);
+    }
+    /**
      * @param {number} id
      * @param {number} x
      * @param {number} y
@@ -76,11 +158,66 @@ export class Mundo2D {
         wasm.mundo2d_impulso(this.__wbg_ptr, id, x, y);
     }
     /**
+     * Impulso num ponto do mundo (x, y): também faz rodar o corpo.
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     * @param {number} px
+     * @param {number} py
+     */
+    impulso_em(id, x, y, px, py) {
+        wasm.mundo2d_impulso_em(this.__wbg_ptr, id, x, y, px, py);
+    }
+    /**
+     * Impulso angular (N·m·s).
+     * @param {number} id
+     * @param {number} b
+     */
+    impulso_rodar(id, b) {
+        wasm.mundo2d_impulso_rodar(this.__wbg_ptr, id, b);
+    }
+    /**
      * Escreve na saída as posições entre o penúltimo e o último passo (alfa 0..1).
      * @param {number} alfa
      */
     interpolar(alfa) {
         wasm.mundo2d_interpolar(this.__wbg_ptr, alfa);
+    }
+    /**
+     * @param {number} id
+     * @param {number} min
+     * @param {number} max
+     */
+    junta_limites(id, min, max) {
+        wasm.mundo2d_junta_limites(this.__wbg_ptr, id, min, max);
+    }
+    /**
+     * modo: 0 solto, 1 velocidade (rad/s ou m/s), 2 posição (rad ou m).
+     * @param {number} id
+     * @param {number} modo
+     * @param {number} alvo
+     * @param {number} forca
+     * @param {number} rigidez
+     * @param {number} amortecimento
+     */
+    junta_motor(id, modo, alvo, forca, rigidez, amortecimento) {
+        wasm.mundo2d_junta_motor(this.__wbg_ptr, id, modo, alvo, forca, rigidez, amortecimento);
+    }
+    /**
+     * @param {number} id
+     * @param {number} x
+     * @param {number} y
+     */
+    junta_puxar(id, x, y) {
+        wasm.mundo2d_junta_puxar(this.__wbg_ptr, id, x, y);
+    }
+    /**
+     * @param {number} id
+     * @returns {number}
+     */
+    massa(id) {
+        const ret = wasm.mundo2d_massa(this.__wbg_ptr, id);
+        return ret;
     }
     /**
      * Corpo cinemático (plataforma móvel): vai para este ponto no próximo passo.
@@ -167,11 +304,24 @@ export class Mundo2D {
     }
     /**
      * @param {number} id
+     */
+    remover_junta(id) {
+        wasm.mundo2d_remover_junta(this.__wbg_ptr, id);
+    }
+    /**
+     * @param {number} id
      * @param {number} vx
      * @param {number} vy
      */
     velocidade(id, vx, vy) {
         wasm.mundo2d_velocidade(this.__wbg_ptr, id, vx, vy);
+    }
+    /**
+     * @param {number} id
+     * @param {number} w
+     */
+    velocidade_angular(id, w) {
+        wasm.mundo2d_velocidade_angular(this.__wbg_ptr, id, w);
     }
 }
 if (Symbol.dispose) Mundo2D.prototype[Symbol.dispose] = Mundo2D.prototype.free;

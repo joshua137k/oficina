@@ -1,6 +1,7 @@
-// Nós de efeitos, desenho vetorial, sombras e texto em 2D:
-// Particulas2D, Linha2D, Rasto2D, Poligono2D, OclusorLuz2D e Texto2D.
+// Nós de efeitos, desenho vetorial, sombras, texto e pós-processamento em 2D:
+// Particulas2D, Linha2D, Rasto2D, Poligono2D, OclusorLuz2D, Texto2D e Ambiente2D.
 import { cor as lerCor, GRAUS } from "../core/mat.js";
+import { gerarNormaisDeImagem } from "../r2d/normais2d.js";
 import { P } from "./no3d.js";
 import { No2D, render2dDe } from "./no2d.js";
 import { textura2dDe } from "./visuais2d.js";
@@ -609,6 +610,19 @@ export class Poligono2D extends No2D {
     borda: P.numero(0, { min: 0, max: 20, passo: 1, unidade: "px", grupo: "Aspeto", rotulo: "Borda" }),
     corBorda: P.cor("#ffffff", { grupo: "Aspeto", rotulo: "Cor da borda" }),
     alfa: P.numero(1, { min: 0, max: 1, passo: 0.05, grupo: "Aspeto", rotulo: "Opacidade" }),
+    normaisAuto: P.opcao("nenhum", ["nenhum", "relevo", "arredondado"], {
+      grupo: "Normais",
+      rotulo: "Normais automáticas",
+      dica: "Gera relevo 3D na silhueta do polígono para reagir a Luz2D e LuzDirecional2D.",
+    }),
+    forcaNormais: P.numero(1, {
+      min: 0,
+      max: 3,
+      passo: 0.1,
+      grupo: "Normais",
+      rotulo: "Força dos normais",
+      menos: { normaisAuto: ["nenhum"] },
+    }),
     semLuz: P.sim(false, { grupo: "Aspeto", rotulo: "Sem luz" }),
     sombra: P.sim(false, { grupo: "Aspeto", rotulo: "Faz sombra" }),
   };
@@ -662,8 +676,15 @@ export class Poligono2D extends No2D {
       ctx.lineJoin = "round";
       ctx.stroke();
     }
-    if (this._tex && render.gl) render.gl.deleteTexture(this._tex.t);
-    this._tex = render.textura(c);
+    if (this._tex && render.gl) {
+      render.gl.deleteTexture(this._tex.t);
+      if (this._tex.n && this._tex.n !== render._normalPlana) render.gl.deleteTexture(this._tex.n);
+    }
+    const normais =
+      this.normaisAuto && this.normaisAuto !== "nenhum"
+        ? gerarNormaisDeImagem(c, { modo: this.normaisAuto, forca: this.forcaNormais })
+        : null;
+    this._tex = render.textura(c, { normais });
     this._caixa = { cx, cy, l: l * (wPx / (wPx - pad * 2)), a: a * (hPx / (hPx - pad * 2)) };
     this._pts = pts;
   }
@@ -677,7 +698,10 @@ export class Poligono2D extends No2D {
 
   desconstruir() {
     const r = render2dDe(this);
-    if (this._tex && r?.gl) r.gl.deleteTexture(this._tex.t);
+    if (this._tex && r?.gl) {
+      r.gl.deleteTexture(this._tex.t);
+      if (this._tex.n && this._tex.n !== r._normalPlana) r.gl.deleteTexture(this._tex.n);
+    }
     this._tex = null;
   }
 
@@ -889,5 +913,186 @@ export class Texto2D extends No2D {
       camada: m.camada,
       semLuz: this.semLuz,
     });
+  }
+}
+
+/** Constrói o shader GLSL de pós-processamento 2D para o nó Ambiente2D. */
+function shaderDeAmbiente2D(no) {
+  const f = (v) => Number(v ?? 0).toFixed(4);
+  const efeito = no.efeito || "nenhum";
+  const brilho = Number(no.brilho ?? 1);
+  const contraste = Number(no.contraste ?? 1);
+  const saturacao = Number(no.saturacao ?? 1);
+  const vinheta = Math.max(0, Math.min(1, Number(no.vinheta ?? 0)));
+  const pix = Math.max(0, Math.round(Number(no.pixelizacao ?? 0)));
+  const neutro =
+    efeito === "nenhum" &&
+    Math.abs(brilho - 1) < 0.005 &&
+    Math.abs(contraste - 1) < 0.005 &&
+    Math.abs(saturacao - 1) < 0.005 &&
+    pix <= 0;
+  if (neutro) return null;
+
+  const linhas = [
+    "vec4 efeito(vec2 uv) {",
+    "  vec2 p = uv;",
+  ];
+  if (efeito === "crt") {
+    linhas.push(
+      "  vec2 cc = p * 2.0 - 1.0;",
+      "  p = cc * (1.0 + dot(cc, cc) * 0.06) * 0.5 + 0.5;",
+      "  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);",
+    );
+  }
+  const fatorPix = pix > 0 ? pix : efeito === "retro" ? 3 : 0;
+  if (fatorPix > 0) {
+    linhas.push(
+      `  vec2 grade = max(vec2(16.0), floor(uResolucao / ${f(fatorPix)}));`,
+      "  p = (floor(p * grade) + 0.5) / grade;",
+    );
+  }
+  if (efeito === "crt") {
+    linhas.push(
+      "  float off = 1.2 / max(uResolucao.x, 1.0);",
+      "  vec3 col = vec3(texture(uCena, p + vec2(off, 0.0)).r, texture(uCena, p).g, texture(uCena, p - vec2(off, 0.0)).b);",
+    );
+  } else {
+    linhas.push("  vec3 col = texture(uCena, p).rgb;");
+  }
+  if (efeito === "noite") {
+    linhas.push("  col = mix(col, col * vec3(0.58, 0.74, 1.12), 0.75);");
+  } else if (efeito === "sepia") {
+    linhas.push(
+      "  col = vec3(dot(col, vec3(0.393, 0.769, 0.189)), dot(col, vec3(0.349, 0.686, 0.168)), dot(col, vec3(0.272, 0.534, 0.131)));",
+    );
+  } else if (efeito === "retro") {
+    linhas.push("  col = floor(col * 12.0 + 0.5) / 12.0;");
+  }
+  if (Math.abs(brilho - 1) >= 0.005) {
+    linhas.push(`  col *= ${f(brilho)};`);
+  }
+  if (Math.abs(contraste - 1) >= 0.005) {
+    linhas.push(`  col = (col - 0.5) * ${f(contraste)} + 0.5;`);
+  }
+  if (Math.abs(saturacao - 1) >= 0.005) {
+    linhas.push(
+      "  float lum = dot(col, vec3(0.299, 0.587, 0.114));",
+      `  col = mix(vec3(lum), col, ${f(saturacao)});`,
+    );
+  }
+  if (efeito === "crt") {
+    linhas.push("  float scan = 0.88 + 0.12 * sin(p.y * uResolucao.y * 1.5); col *= scan;");
+  }
+  const vFinal = efeito === "vinheta" || efeito === "crt" || efeito === "noite" ? Math.max(0.25, vinheta) : 0;
+  if (vFinal > 0.001) {
+    linhas.push(
+      "  float distV = length((uv - 0.5) * vec2(1.15, 1.0));",
+      `  col *= smoothstep(0.95, 0.25, distV * ${f(0.85 + vFinal * 0.9)});`,
+    );
+  }
+  linhas.push("  return vec4(clamp(col, 0.0, 1.0), 1.0);", "}");
+  return linhas.join("\n");
+}
+
+/** Atmosfera e pós-processamento 2D (WorldEnvironment 2D): vinheta, CRT, retro, noite, sépia, cor e shader próprio. */
+export class Ambiente2D extends No2D {
+  static marca = "ambiente";
+  static descricao =
+    "Atmosfera e pós-processamento 2D: filtros de ecrã (vinheta, retro, CRT, noite, sépia, shader .glsl), brilho, contraste, saturação e pixelização.";
+  static props = {
+    ligado: P.sim(true, { grupo: "Ambiente", rotulo: "Ligado" }),
+    aplicarCores: P.sim(false, {
+      grupo: "Ambiente",
+      rotulo: "Substituir fundo e luz",
+      dica: "Quando ligado, sobrepõe a cor de fundo e a luz ambiente da Camara2D.",
+    }),
+    fundo: P.cor("#101828", { grupo: "Ambiente", rotulo: "Cor de fundo", so: { aplicarCores: [true] } }),
+    ambiente: P.cor("#808599", { grupo: "Ambiente", rotulo: "Luz ambiente", so: { aplicarCores: [true] } }),
+    efeito: P.opcao("nenhum", ["nenhum", "vinheta", "retro", "crt", "noite", "sepia", "shader"], {
+      grupo: "Pós-processamento",
+      rotulo: "Filtro de ecrã",
+    }),
+    shader: P.recurso(".glsl", {
+      grupo: "Pós-processamento",
+      rotulo: "Shader (.glsl)",
+      dica: "Escreve vec4 efeito(vec2 uv) usando uCena, uTempo e uResolucao.",
+      so: { efeito: ["shader"] },
+    }),
+    vinheta: P.numero(0.4, {
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      grupo: "Pós-processamento",
+      rotulo: "Vinheta",
+      so: { efeito: ["vinheta", "crt", "noite"] },
+    }),
+    brilho: P.numero(1, { min: 0.2, max: 2.5, passo: 0.05, grupo: "Cor", rotulo: "Brilho" }),
+    contraste: P.numero(1, { min: 0.2, max: 2.5, passo: 0.05, grupo: "Cor", rotulo: "Contraste" }),
+    saturacao: P.numero(1, { min: 0, max: 2.5, passo: 0.05, grupo: "Cor", rotulo: "Saturação" }),
+    pixelizacao: P.inteiro(0, {
+      min: 0,
+      max: 8,
+      grupo: "Cor",
+      rotulo: "Pixelização",
+      dica: "0 desliga; 2 a 6 dá aspeto pixel-art ao ecrã inteiro.",
+    }),
+  };
+  static leves = [
+    ...No2D.leves,
+    "ligado",
+    "aplicarCores",
+    "fundo",
+    "ambiente",
+    "efeito",
+    "vinheta",
+    "brilho",
+    "contraste",
+    "saturacao",
+    "pixelizacao",
+  ];
+  static recursos(p) {
+    return p.efeito === "shader" && p.shader ? [p.shader] : [];
+  }
+
+  construir() {
+    this._chaveEfeito = "";
+    this._codigoEfeito = null;
+  }
+
+  desconstruir() {
+    const r = render2dDe(this);
+    if (r && r.efeito === this._codigoEfeito) r.efeito = null;
+    this._codigoEfeito = null;
+    this._chaveEfeito = "";
+  }
+
+  caixa2d() {
+    return [1.2, 1.2];
+  }
+
+  desenhar() {
+    const r = render2dDe(this);
+    if (!r) return;
+    if (!this.ligado || !this.visivelNoMundo) {
+      if (r.efeito === this._codigoEfeito) r.efeito = null;
+      return;
+    }
+    if (this.aplicarCores) {
+      r.fundo = this.fundo;
+      r.ambiente = lerCor(this.ambiente);
+    }
+    if (this.efeito === "shader") {
+      const rec = this.jogo?.recursos;
+      const texto = this.shader && rec?.tem(this.shader) ? String(rec.get(this.shader)) : null;
+      this._codigoEfeito = texto;
+      r.efeito = texto;
+      return;
+    }
+    const chave = `${this.efeito}|${this.vinheta}|${this.brilho}|${this.contraste}|${this.saturacao}|${this.pixelizacao}`;
+    if (chave !== this._chaveEfeito) {
+      this._chaveEfeito = chave;
+      this._codigoEfeito = shaderDeAmbiente2D(this);
+    }
+    r.efeito = this._codigoEfeito;
   }
 }

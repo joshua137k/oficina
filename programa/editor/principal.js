@@ -1199,11 +1199,32 @@ const acoes = {
       return porNo({ tipo: "Som", nome: N, props: { ficheiro: f } }, ponto, paiId);
     if (/^(png|jpe?g|webp|svg)$/.test(x) && infoDe(d.raiz).T?.interface)
       return porNo({ tipo: "Imagem", nome: N, props: { ficheiro: f } }, ponto, paiId);
-    if (/^(png|jpe?g|webp)$/.test(x) && infoDe(d.raiz).T?.doisD && !paiId)
-      return porNo({ tipo: "Sprite2D", nome: N, props: { textura: f } }, ponto, paiId);
+    const eMapaNormais = /(?:^|[_\-\s])(norma[il]s?|nrm)\.[^.]+$/i.test(f);
     if (/^(png|jpe?g|webp)$/.test(x)) {
-      const n = d.escolhido;
-      if (n && "textura" in infoDe(n).props) return d.definir([n._id], "textura", f, "", false);
+      const alvo = (paiId && d.no(paiId)) || d.escolhido;
+      const propsAlvo = alvo ? infoDe(alvo).props : null;
+      if (eMapaNormais && alvo && propsAlvo && "normais" in propsAlvo) {
+        return d.definir([alvo._id], "normais", f, "", false);
+      }
+      if (infoDe(d.raiz).T?.doisD && !paiId) {
+        const propsSprite = { textura: f };
+        if (!eMapaNormais) {
+          const base = f.replace(/\.[^.]+$/, "");
+          const parNormais = E.ficheiros.find(
+            (arq) =>
+              !arq.pasta &&
+              (arq.caminho.toLowerCase() === `${base}_normais.${x}` ||
+                arq.caminho.toLowerCase() === `${base}_normal.${x}` ||
+                arq.caminho.toLowerCase() === `${base}-normais.${x}` ||
+                arq.caminho.toLowerCase() === `${base}-normal.${x}`),
+          );
+          if (parNormais) propsSprite.normais = parNormais.caminho;
+        }
+        return porNo({ tipo: "Sprite2D", nome: N, props: propsSprite }, ponto, paiId);
+      }
+      if (alvo && propsAlvo && "textura" in propsAlvo) {
+        return d.definir([alvo._id], "textura", f, "", false);
+      }
       throw new Error("escolhe primeiro o nó que vai levar esta textura");
     }
     if (x === "fios") {
@@ -1539,7 +1560,7 @@ const acoes = {
           icone: "osso",
           fn: () => acoes.poses(n._id),
         },
-        i?.tipo === "Camara" && {
+        (i?.tipo === "Camara" || i?.tipo === "Camara2D") && {
           texto: "Pôr a câmara onde estou a ver",
           icone: "camara",
           fn: camaraAqui,
@@ -2093,12 +2114,16 @@ const abrirProjeto = tenta(async (id) => {
   ui.bGrelha = alterna("grelha", "Grelha (G)", (v) => E.vista?.mostrar({ grelha: v }), true);
   ui.bCamara = alterna("camara", "Ver pela câmara da cena", (v) => {
     const d = doc();
+    const eCamara = (k) => {
+      const t = infoDe(k ?? {}).tipo;
+      return t === "Camara" || t === "Camara2D";
+    };
     const n =
       d &&
-      (infoDe(d.escolhido ?? {}).tipo === "Camara"
+      (eCamara(d.escolhido)
         ? d.escolhido
         : (function ver(k) {
-            if (infoDe(k).tipo === "Camara") return k;
+            if (eCamara(k)) return k;
             for (const f of k.filhos ?? []) {
               const r = ver(f);
               if (r) return r;

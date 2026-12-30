@@ -2540,6 +2540,7 @@ Object.assign(vista, {
   },
   /** O lugar da câmara do editor, para «pôr a câmara aqui». */
   olhar() {
+    if (v2j.ativo) return v2j.olhar();
     const f = base().f;
     return {
       pos: cam.pos.map((v) => +v.toFixed(3)),

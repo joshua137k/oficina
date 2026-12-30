@@ -17,11 +17,21 @@ export { seguirMontado } from "./mudancas.js";
 export { esquemaDoGuiao, Guiao } from "./guiao.js";
 export { esquemaDe, No3D, NoCena, P, sinaisDe } from "./no3d.js";
 export { No2D, render2dDe } from "./no2d.js";
-export { Camara2D, Forma2D, Luz2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+export { Camara2D, Forma2D, Luz2D, LuzDirecional2D, Mapa2D, Sprite2D } from "./visuais2d.js";
 export { SpriteAnimado2D } from "./sprite2d-animado.js";
-export { Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
+export { Ambiente2D, Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
 export { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
-export { Area2D, CorpoAnimado2D, CorpoDinamico2D, CorpoFixo2D, Personagem2D } from "./corpos2d.js";
+export { Dialogo2D } from "./dialogo2d.js";
+export {
+  Area2D,
+  CorpoAnimado2D,
+  CorpoDinamico2D,
+  CorpoFixo2D,
+  Inimigo2D,
+  Junta2D,
+  MaoDoRato2D,
+  Personagem2D,
+} from "./corpos2d.js";
 export * from "./visuais.js";
 export { atingir, Inimigo, Navegacao, Projetil } from "./inteligencia.js";
 export { ObstaculoNav } from "./obstaculo-nav.js";

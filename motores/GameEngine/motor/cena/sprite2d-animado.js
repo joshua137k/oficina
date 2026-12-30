@@ -15,7 +15,22 @@ export class SpriteAnimado2D extends No2D {
     "Sprite 2D animado por folha de quadros (AnimatedSprite2D): tocar(nome), parar(), irPara(quadro) e sinais «acabou» e «quadroMudou».";
   static props = {
     textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Folha", rotulo: "Folha (imagem)" }),
-    normais: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Folha", rotulo: "Normais" }),
+    normais: P.recurso(".png,.jpg,.jpeg,.webp", {
+      grupo: "Normais",
+      rotulo: "Mapa de normais",
+      dica: "Folha de normais com a mesma grelha da folha principal.",
+    }),
+    normaisAuto: P.opcao("nenhum", ["nenhum", "relevo", "arredondado"], {
+      grupo: "Normais",
+      rotulo: "Normais automáticas",
+    }),
+    forcaNormais: P.numero(1, {
+      min: 0,
+      max: 3,
+      passo: 0.1,
+      grupo: "Normais",
+      rotulo: "Força dos normais",
+    }),
     colunas: P.inteiro(1, { min: 1, max: 256, grupo: "Folha", rotulo: "Colunas" }),
     linhas: P.inteiro(1, { min: 1, max: 256, grupo: "Folha", rotulo: "Linhas" }),
     quadro: P.inteiro(0, { min: 0, grupo: "Folha", rotulo: "Quadro atual" }),
@@ -71,7 +86,10 @@ export class SpriteAnimado2D extends No2D {
       const rec = this.jogo?.recursos;
       const img = this.textura && rec?.tem(this.textura) ? rec.get(this.textura) : null;
       const norm = this.normais && rec?.tem(this.normais) ? rec.get(this.normais) : null;
-      this._tex = textura2dDe(r, img, norm, this.pixelado ? "nearest" : "linear");
+      this._tex = textura2dDe(r, img, norm, this.pixelado ? "nearest" : "linear", false, {
+        normaisAuto: this.normaisAuto,
+        forcaNormais: this.forcaNormais,
+      });
     }
     this._quadroAtual = this.quadro;
     if (this.animacao && Object.hasOwn(this.animacoes ?? {}, this.animacao)) {

@@ -46,11 +46,21 @@ import { Liquido } from "./liquido.js";
 import { TIPOS_DE_INTERFACE } from "./interface.js";
 import { No3D } from "./no3d.js";
 import { No2D } from "./no2d.js";
-import { Camara2D, Forma2D, Luz2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+import { Camara2D, Forma2D, Luz2D, LuzDirecional2D, Mapa2D, Sprite2D } from "./visuais2d.js";
 import { SpriteAnimado2D } from "./sprite2d-animado.js";
-import { Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
+import { Ambiente2D, Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
 import { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
-import { Area2D, CorpoAnimado2D, CorpoDinamico2D, CorpoFixo2D, Personagem2D } from "./corpos2d.js";
+import { Dialogo2D } from "./dialogo2d.js";
+import {
+  Area2D,
+  CorpoAnimado2D,
+  CorpoDinamico2D,
+  CorpoFixo2D,
+  Inimigo2D,
+  Junta2D,
+  MaoDoRato2D,
+  Personagem2D,
+} from "./corpos2d.js";
 import { juntarCena, raizCompleta } from "./mudancas.js";
 
 NoCena.descricao =
@@ -69,10 +79,13 @@ export const TIPOS = new Map(
     Poligono2D,
     Camara2D,
     Paralaxe2D,
+    Ambiente2D,
     Luz2D,
+    LuzDirecional2D,
     OclusorLuz2D,
     Mapa2D,
     Texto2D,
+    Dialogo2D,
     Linha2D,
     Rasto2D,
     Particulas2D,
@@ -83,7 +96,10 @@ export const TIPOS = new Map(
     CorpoDinamico2D,
     CorpoAnimado2D,
     Personagem2D,
+    Inimigo2D,
     Area2D,
+    Junta2D,
+    MaoDoRato2D,
     Raio2D,
     Projetil2D,
     Som2D,
@@ -161,18 +177,24 @@ export const GRUPOS_DE_TIPOS = {
     "Poligono2D",
     "Mapa2D",
     "Texto2D",
+    "Dialogo2D",
     "Linha2D",
     "Rasto2D",
     "Particulas2D",
     "Luz2D",
+    "LuzDirecional2D",
     "OclusorLuz2D",
+    "Ambiente2D",
   ],
   "2D · Física e som": [
     "CorpoFixo2D",
     "CorpoDinamico2D",
     "CorpoAnimado2D",
     "Personagem2D",
+    "Inimigo2D",
     "Area2D",
+    "Junta2D",
+    "MaoDoRato2D",
     "Raio2D",
     "Projetil2D",
     "Som2D",

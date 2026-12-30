@@ -1,22 +1,60 @@
-// Nós visuais 2D: Sprite2D, Forma2D, Camara2D, Luz2D e Mapa2D.
+// Nós visuais 2D: Sprite2D, Forma2D, Camara2D, Luz2D, LuzDirecional2D e Mapa2D.
 import { cor as lerCor } from "../core/mat.js";
 import { Mapa } from "../r2d/mapa.js";
+import {
+  ajustarForcaNormais,
+  gerarNormaisDeImagem,
+  gerarNormaisForma2D,
+} from "../r2d/normais2d.js";
 import { P } from "./no3d.js";
 import { No2D, render2dDe } from "./no2d.js";
 
-/** Cache de texturas WebGL2 por (Desenho2D, imagem, normais, filtro, repetir) para partilhar lotes. */
-export function textura2dDe(render, imagem, normais = null, filtro = "linear", repetir = false) {
+/** Cache de texturas WebGL2 por (Desenho2D, imagem, normais, filtro, repetir, normaisAuto, forcaNormais). */
+export function textura2dDe(
+  render,
+  imagem,
+  normais = null,
+  filtro = "linear",
+  repetir = false,
+  { normaisAuto = "nenhum", forcaNormais = 1 } = {},
+) {
   if (!imagem) return render.branco;
   const cache = (render._cacheTex2d ??= new Map());
-  const chave = `${filtro}:${repetir ? 1 : 0}`;
+  const f = Math.round(Math.max(0, Number(forcaNormais ?? 1)) * 100) / 100;
+  const modo = normais ? "ficheiro" : normaisAuto || "nenhum";
+  const chave = `${filtro}:${repetir ? 1 : 0}:${modo}:${f}`;
   let porImg = cache.get(imagem);
   if (!porImg) cache.set(imagem, (porImg = new Map()));
   let sub = porImg.get(normais ?? null);
   if (!sub) porImg.set(normais ?? null, (sub = new Map()));
   let tex = sub.get(chave);
   if (!tex) {
-    tex = render.textura(imagem, { normais, filtro, repetir });
+    let imgNormais = null;
+    if (normais) {
+      imgNormais = ajustarForcaNormais(normais, f);
+    } else if (modo !== "nenhum") {
+      imgNormais = gerarNormaisDeImagem(imagem, { modo, forca: f });
+    }
+    tex = render.textura(imagem, { normais: imgNormais, filtro, repetir });
     sub.set(chave, tex);
+  }
+  return tex;
+}
+
+/** Cache de texturas de forma geométrica com normais automáticas (sem imagem). */
+export function texturaForma2dDe(render, forma = "retangulo", forcaNormais = 1) {
+  const cache = (render._cacheForma2d ??= new Map());
+  const f = Math.round(Math.max(0, Number(forcaNormais ?? 1)) * 100) / 100;
+  const chave = `${forma}:${f}`;
+  let tex = cache.get(chave);
+  if (!tex) {
+    const base = forma === "circulo" ? render.disco : render.branco;
+    const normImg = gerarNormaisForma2D(forma, f);
+    if (!normImg) return base;
+    const normTex = render.textura(normImg, { filtro: "linear" });
+    // partilha o albedo base e guarda só a textura de normais (apagamos a duplicada do albedo criada em render.textura)
+    tex = { t: base.t, n: normTex.t, largura: base.largura, altura: base.altura };
+    cache.set(chave, tex);
   }
   return tex;
 }
@@ -40,9 +78,22 @@ export class Sprite2D extends No2D {
   static props = {
     textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Sprite", rotulo: "Textura" }),
     normais: P.recurso(".png,.jpg,.jpeg,.webp", {
-      grupo: "Sprite",
-      rotulo: "Normais",
-      dica: "Mapa de normais opcional para reagir a Luz2D.",
+      grupo: "Normais",
+      rotulo: "Mapa de normais",
+      dica: "Imagem de normais opcional (RGB tangent-space) para reagir a Luz2D e LuzDirecional2D.",
+    }),
+    normaisAuto: P.opcao("nenhum", ["nenhum", "relevo", "arredondado"], {
+      grupo: "Normais",
+      rotulo: "Normais automáticas",
+      dica: "Gera normais a partir do próprio sprite sem precisar de segundo ficheiro.",
+    }),
+    forcaNormais: P.numero(1, {
+      min: 0,
+      max: 3,
+      passo: 0.1,
+      grupo: "Normais",
+      rotulo: "Força dos normais",
+      dica: "Intensidade do relevo sob luz 2D (0 = plano, 1 = normal, >1 = forte).",
     }),
     tamanho: P.vetor([1, 1], {
       eixos: LA,
@@ -110,7 +161,10 @@ export class Sprite2D extends No2D {
     const img = this.textura && rec?.tem(this.textura) ? rec.get(this.textura) : null;
     const norm = this.normais && rec?.tem(this.normais) ? rec.get(this.normais) : null;
     const rep = (this.repetir?.[0] ?? 1) > 1 || (this.repetir?.[1] ?? 1) > 1;
-    this._tex = textura2dDe(r, img, norm, this.pixelado ? "nearest" : "linear", rep);
+    this._tex = textura2dDe(r, img, norm, this.pixelado ? "nearest" : "linear", rep, {
+      normaisAuto: this.normaisAuto,
+      forcaNormais: this.forcaNormais,
+    });
   }
 
   desconstruir() {
@@ -165,10 +219,33 @@ export class Forma2D extends No2D {
     }),
     cor: P.cor("#4ea8de", { grupo: "Forma", rotulo: "Cor" }),
     alfa: P.numero(1, { min: 0, max: 1, passo: 0.05, grupo: "Forma", rotulo: "Opacidade" }),
+    normaisAuto: P.opcao("nenhum", ["nenhum", "arredondado"], {
+      grupo: "Normais",
+      rotulo: "Volume (normais)",
+      dica: "«arredondado» dá relevo 3D à forma sob Luz2D e LuzDirecional2D.",
+    }),
+    forcaNormais: P.numero(1, {
+      min: 0,
+      max: 3,
+      passo: 0.1,
+      grupo: "Normais",
+      rotulo: "Força dos normais",
+      so: { normaisAuto: ["arredondado"] },
+    }),
     semLuz: P.sim(false, { grupo: "Forma", rotulo: "Sem luz" }),
     sombra: P.sim(false, { grupo: "Forma", rotulo: "Faz sombra" }),
   };
-  static leves = [...No2D.leves, "forma", "tamanho", "cor", "alfa", "semLuz", "sombra"];
+  static leves = [
+    ...No2D.leves,
+    "forma",
+    "tamanho",
+    "cor",
+    "alfa",
+    "normaisAuto",
+    "forcaNormais",
+    "semLuz",
+    "sombra",
+  ];
 
   caixa2d() {
     return [Math.abs(this.tamanho[0]), Math.abs(this.tamanho[1])];
@@ -182,8 +259,15 @@ export class Forma2D extends No2D {
     const l = Math.abs(this.tamanho[0] * m.sx);
     const a = Math.abs(this.tamanho[1] * m.sy);
     const opcoes = { rot: m.rot, alfa: this.alfa, camada: m.camada, semLuz: this.semLuz };
-    if (this.forma === "circulo") r.circulo(m.x, m.y, Math.max(l, a) / 2, this.cor, opcoes);
-    else r.retangulo(m.x, m.y, l, a, this.cor, opcoes);
+    if (this.normaisAuto === "arredondado" && !this.semLuz) {
+      const tex = texturaForma2dDe(r, this.forma, this.forcaNormais);
+      const diam = this.forma === "circulo" ? Math.max(l, a) : null;
+      r.sprite(tex, m.x, m.y, diam ?? l, diam ?? a, { ...opcoes, cor: this.cor });
+    } else if (this.forma === "circulo") {
+      r.circulo(m.x, m.y, Math.max(l, a) / 2, this.cor, opcoes);
+    } else {
+      r.retangulo(m.x, m.y, l, a, this.cor, opcoes);
+    }
     if (this.sombra) r.oclusor(m.x, m.y, l, a, m.rot);
   }
 }
@@ -191,8 +275,9 @@ export class Forma2D extends No2D {
 /** Câmara 2D (Godot Camera2D): zoom, desvio, limites do nível, seguir nó com suavização e tremor de ecrã. */
 export class Camara2D extends No2D {
   static marca = "camara";
+  static sinais = ["ativada"];
   static descricao =
-    "Câmara 2D (Camera2D): altura visível, zoom, seguir nó, limites do nível, tremor (tremer()), fundo e luz ambiente.";
+    "Câmara 2D (Camera2D): altura visível, zoom, zona morta, seguir nó, limites do nível, ativar(), tremor (tremer()), fundo e luz ambiente.";
   static props = {
     ativa: P.sim(true, { grupo: "Câmara", rotulo: "Ativa" }),
     altura: P.numero(12, {
@@ -218,6 +303,16 @@ export class Camara2D extends No2D {
       grupo: "Câmara",
       rotulo: "Desvio",
       dica: "Desloca o enquadramento em relação ao alvo (ex.: olhar um pouco à frente).",
+    }),
+    zonaMorta: P.vetor([0, 0], {
+      eixos: ["X", "Y"],
+      min: 0,
+      max: 20,
+      passo: 0.1,
+      unidade: "m",
+      grupo: "Câmara",
+      rotulo: "Zona morta",
+      dica: "Margem (drag margin) onde o alvo mexe sem puxar a câmara. [0, 0] segue sempre.",
     }),
     seguir: P.no({ grupo: "Câmara", rotulo: "Seguir nó" }),
     suavizar: P.numero(8, {
@@ -258,6 +353,7 @@ export class Camara2D extends No2D {
     "altura",
     "zoom",
     "desvio",
+    "zonaMorta",
     "seguir",
     "suavizar",
     "limitar",
@@ -278,6 +374,24 @@ export class Camara2D extends No2D {
 
   desconstruir() {
     if (this.arvore?.camara === this) this.arvore.camara = null;
+  }
+
+  /** Torna esta a câmara ativa da cena (como make_current() na Godot), desligando as outras Camara2D. */
+  ativar() {
+    const raiz = this.arvore?.raiz;
+    if (raiz) {
+      const desligar = (n) => {
+        if (n !== this && n instanceof Camara2D) n.ativa = false;
+        for (const f of n.filhos ?? []) desligar(f);
+      };
+      desligar(raiz);
+    }
+    this.ativa = true;
+    this._x = null;
+    this._y = null;
+    if (this.arvore && !this.editor) this.arvore.camara = this;
+    if (!this.editor) this.emitir("ativada");
+    return this;
   }
 
   /** Abana a câmara (screen shake). forca em metros (ex.: 0.35), duracao em segundos (ex.: 0.25). */
@@ -313,13 +427,26 @@ export class Camara2D extends No2D {
         alvoY = no.mundo[1] + this.pos[1] + dy;
       }
     }
-    if (this._x === null || this.suavizar <= 0) {
+    if (this._x === null) {
       this._x = alvoX;
       this._y = alvoY;
     } else {
-      const k = 1 - Math.exp(-this.suavizar * (dt || 1 / 60));
-      this._x += (alvoX - this._x) * k;
-      this._y += (alvoY - this._y) * k;
+      const zmX = Math.max(0, this.zonaMorta?.[0] ?? 0);
+      const zmY = Math.max(0, this.zonaMorta?.[1] ?? 0);
+      let destX = this._x;
+      let destY = this._y;
+      if (alvoX > this._x + zmX) destX = alvoX - zmX;
+      else if (alvoX < this._x - zmX) destX = alvoX + zmX;
+      if (alvoY > this._y + zmY) destY = alvoY - zmY;
+      else if (alvoY < this._y - zmY) destY = alvoY + zmY;
+      if (this.suavizar <= 0) {
+        this._x = destX;
+        this._y = destY;
+      } else {
+        const k = 1 - Math.exp(-this.suavizar * (dt || 1 / 60));
+        this._x += (destX - this._x) * k;
+        this._y += (destY - this._y) * k;
+      }
     }
 
     const hVis = this.alturaReal;
@@ -353,10 +480,11 @@ export class Camara2D extends No2D {
   }
 }
 
-/** Luz pontual 2D com sombras projetadas pelos oclusores da cena. */
+/** Luz pontual ou foco/lanterna 2D com sombras projetadas pelos oclusores da cena. */
 export class Luz2D extends No2D {
   static marca = "luz";
-  static descricao = "Luz pontual 2D (PointLight2D) com raio, cor, altura virtual para normais e sombras dinâmicas.";
+  static descricao =
+    "Luz pontual ou foco 2D (PointLight2D): raio, cor, altura para normais, cone de lanterna (abertura < 360°) e sombras dinâmicas.";
   static props = {
     cor: P.cor("#ffcf86", { grupo: "Luz", rotulo: "Cor" }),
     intensidade: P.numero(1.2, { min: 0, max: 10, passo: 0.1, grupo: "Luz", rotulo: "Intensidade" }),
@@ -370,9 +498,26 @@ export class Luz2D extends No2D {
       rotulo: "Altura",
       dica: "Altura virtual da luz sobre o plano 2D (afeta mapas de normais).",
     }),
+    abertura: P.numero(360, {
+      min: 5,
+      max: 360,
+      passo: 5,
+      unidade: "°",
+      grupo: "Cone",
+      rotulo: "Abertura",
+      dica: "360° ilumina em toda a volta. Menor que 360° cria um foco/lanterna apontado pela rotação.",
+    }),
+    suavidade: P.numero(0.25, {
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      grupo: "Cone",
+      rotulo: "Borda suave",
+      dica: "Suavização lateral do cone quando abertura < 360°.",
+    }),
     sombra: P.sim(true, { grupo: "Luz", rotulo: "Sombra" }),
   };
-  static leves = [...No2D.leves, "cor", "intensidade", "raio", "altura", "sombra"];
+  static leves = [...No2D.leves, "cor", "intensidade", "raio", "altura", "abertura", "suavidade", "sombra"];
 
   construir() {
     this._luz = null;
@@ -386,6 +531,9 @@ export class Luz2D extends No2D {
       intensidade: this.intensidade,
       raio: this.raio,
       altura: this.altura,
+      direcao: m.rot,
+      abertura: this.abertura,
+      suavidade: this.suavidade,
       sombra: this.sombra,
     });
   }
@@ -412,8 +560,75 @@ export class Luz2D extends No2D {
     this._luz.intensidade = this.intensidade;
     this._luz.raio = this.raio;
     this._luz.altura = this.altura;
+    this._luz.direcao = m.rot;
+    this._luz.abertura = this.abertura;
+    this._luz.suavidade = this.suavidade;
     this._luz.sombra = this.sombra;
     this._luz.visivel = this.visivelNoMundo;
+  }
+}
+
+/** Luz direcional global 2D (DirectionalLight2D da Godot): sol ou lua que ilumina todo o nível e reage aos normais dos sprites. */
+export class LuzDirecional2D extends No2D {
+  static marca = "sol";
+  static descricao =
+    "Luz direcional 2D (DirectionalLight2D): sol ou lua que ilumina toda a cena e revela o relevo dos mapas de normais.";
+  static props = {
+    ligada: P.sim(true, { grupo: "Luz", rotulo: "Ligada" }),
+    cor: P.cor("#fff2d6", { grupo: "Luz", rotulo: "Cor" }),
+    intensidade: P.numero(0.65, { min: 0, max: 5, passo: 0.05, grupo: "Luz", rotulo: "Intensidade" }),
+    angulo: P.numero(45, {
+      min: -360,
+      max: 360,
+      passo: 5,
+      unidade: "°",
+      grupo: "Luz",
+      rotulo: "Direção (de onde vem)",
+      dica: "0° = direita, 90° = cima, 180° = esquerda, -90° = baixo.",
+    }),
+    elevacao: P.numero(1.2, {
+      min: 0.1,
+      max: 5,
+      passo: 0.1,
+      grupo: "Luz",
+      rotulo: "Elevação Z",
+      dica: "Menor elevação acentua o relevo lateral dos mapas de normais.",
+    }),
+  };
+  static leves = [...No2D.leves, "ligada", "cor", "intensidade", "angulo", "elevacao"];
+
+  construir() {
+    this._luzDir = null;
+    const r = render2dDe(this);
+    if (!r) return;
+    this._luzDir = r.luzDirecional({
+      angulo: this.angulo + this.rot,
+      elevacao: this.elevacao,
+      cor: this.cor,
+      intensidade: this.intensidade,
+    });
+  }
+
+  desconstruir() {
+    const r = render2dDe(this);
+    if (this._luzDir && r) r.removerLuzDirecional(this._luzDir);
+    this._luzDir = null;
+  }
+
+  caixa2d() {
+    return [1.4, 1.4];
+  }
+
+  desenhar() {
+    const r = render2dDe(this);
+    if (!r) return;
+    if (!this._luzDir) this.construir();
+    if (!this._luzDir) return;
+    this._luzDir.angulo = this.angulo + (this.mundo2d.rot * 180) / Math.PI;
+    this._luzDir.elevacao = this.elevacao;
+    this._luzDir.cor = this.cor;
+    this._luzDir.intensidade = this.intensidade;
+    this._luzDir.visivel = this.visivelNoMundo && this.ligada;
   }
 }
 
@@ -444,10 +659,27 @@ export class Mapa2D extends No2D {
       dica: "Opcional: #:#475569, =:#ca8a04, ~:#0ea5e9",
     }),
     textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Mapa", rotulo: "Textura" }),
+    normais: P.recurso(".png,.jpg,.jpeg,.webp", {
+      grupo: "Normais",
+      rotulo: "Mapa de normais",
+      dica: "Mapa de normais opcional dos blocos para reagir a Luz2D e LuzDirecional2D.",
+    }),
+    normaisAuto: P.opcao("nenhum", ["nenhum", "relevo", "arredondado"], {
+      grupo: "Normais",
+      rotulo: "Normais automáticas",
+      dica: "Gera relevo ou chanfro automático nos blocos do mapa.",
+    }),
+    forcaNormais: P.numero(1, {
+      min: 0,
+      max: 3,
+      passo: 0.1,
+      grupo: "Normais",
+      rotulo: "Força dos normais",
+    }),
     semLuz: P.sim(false, { grupo: "Mapa", rotulo: "Sem luz" }),
   };
   static recursos(p) {
-    return p.textura ? [p.textura] : [];
+    return [p.textura, p.normais].filter(Boolean);
   }
 
   construir() {
@@ -461,7 +693,21 @@ export class Mapa2D extends No2D {
     const r = render2dDe(this);
     const rec = this.jogo?.recursos;
     const img = this.textura && rec?.tem(this.textura) ? rec.get(this.textura) : null;
-    const tex = r && img ? textura2dDe(r, img) : null;
+    const norm = this.normais && rec?.tem(this.normais) ? rec.get(this.normais) : null;
+    let tex = null;
+    if (r) {
+      if (img) {
+        tex = textura2dDe(r, img, norm, "linear", false, {
+          normaisAuto: this.normaisAuto,
+          forcaNormais: this.forcaNormais,
+        });
+      } else if (norm) {
+        tex = textura2dDe(r, norm, norm, "linear", false, { forcaNormais: this.forcaNormais });
+        tex = { t: r.branco.t, n: tex.n, largura: 1, altura: 1 };
+      } else if (this.normaisAuto !== "nenhum") {
+        tex = texturaForma2dDe(r, "retangulo", this.forcaNormais);
+      }
+    }
     const solidos = new Set([...String(this.solido ?? "")]);
     const sombras = new Set([...String(this.sombra ?? "")]);
     const visiveis = new Set([...solidos, ...sombras, ...String(this.decoracao ?? "")]);

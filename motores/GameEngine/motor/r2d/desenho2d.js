@@ -66,19 +66,43 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uAlbedo, uNormal;
 uniform vec4 uCam; uniform vec2 uCamRot;
-uniform vec4 uLuz;   // x, y, altura, raio
+uniform vec4 uLuz;     // x, y, altura, raio
+uniform vec4 uLuzCone; // cosDir, sinDir, cosInterno, cosExterno (cosExterno < -1.5 = 360°)
 uniform vec3 uCor;
 out vec4 o;
 void main(){
   vec2 d = (vUv * 2.0 - 1.0) * uCam.zw;
   vec2 mundo = uCam.xy + vec2(uCamRot.x*d.x - uCamRot.y*d.y, uCamRot.y*d.x + uCamRot.x*d.y);
   vec3 L = vec3(uLuz.xy - mundo, uLuz.z);
-  float q = clamp(1.0 - length(L.xy) / uLuz.w, 0.0, 1.0);
+  float dist = length(L.xy);
+  float q = clamp(1.0 - dist / uLuz.w, 0.0, 1.0);
   if (q <= 0.0) discard;
+  float cone = 1.0;
+  if (uLuzCone.w > -1.5 && dist > 0.02) {
+    vec2 dirFrag = (-L.xy) / dist;
+    float c = dot(dirFrag, uLuzCone.xy);
+    cone = smoothstep(uLuzCone.w, uLuzCone.z, c);
+    if (cone <= 0.0) discard;
+  }
   vec4 a = texture(uAlbedo, vUv);
   vec4 t = texture(uNormal, vUv);
   vec3 n = normalize(t.rgb / max(t.a, 0.001) * 2.0 - 1.0);
-  o = vec4(a.rgb * uCor * max(dot(n, normalize(L)), 0.0) * q * q, 1.0);
+  o = vec4(a.rgb * uCor * max(dot(n, normalize(L)), 0.0) * q * q * cone, 1.0);
+}`;
+
+const FS_LUZ_DIR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uAlbedo, uNormal;
+uniform vec3 uDir;
+uniform vec3 uCor;
+out vec4 o;
+void main(){
+  vec4 a = texture(uAlbedo, vUv);
+  if (a.a < 0.004) discard;
+  vec4 t = texture(uNormal, vUv);
+  vec3 n = normalize(t.rgb / max(t.a, 0.001) * 2.0 - 1.0);
+  o = vec4(a.rgb * uCor * max(dot(n, uDir), 0.0), 1.0);
 }`;
 
 const VS_SOMBRA = `#version 300 es
@@ -102,8 +126,34 @@ export class Luz2D {
     raio = 6,
     altura = 1.5,
     sombra = true,
+    direcao = 0,
+    abertura = 360,
+    suavidade = 0.25,
   } = {}) {
-    Object.assign(this, { x, y, cor, intensidade, raio, altura, sombra, visivel: true });
+    Object.assign(this, {
+      x,
+      y,
+      cor,
+      intensidade,
+      raio,
+      altura,
+      sombra,
+      direcao,
+      abertura,
+      suavidade,
+      visivel: true,
+    });
+  }
+}
+
+export class LuzDirecional2D {
+  constructor({
+    angulo = 45,
+    elevacao = 1.2,
+    cor = "#fff2d6",
+    intensidade = 0.65,
+  } = {}) {
+    Object.assign(this, { angulo, elevacao, cor, intensidade, visivel: true });
   }
 }
 
@@ -124,6 +174,7 @@ export class Desenho2D {
     this.ambiente = [0.45, 0.45, 0.5];
     this.fundo = "#101828";
     this.luzes = new Set();
+    this.luzesDirecionais = new Set();
     /** Código GLSL "vec4 efeito(vec2 uv)" para o ecrã inteiro, ou null. */
     this.efeito = null;
     this.estatisticas = { chamadas: 0, sprites: 0, luzes: 0 };
@@ -137,6 +188,7 @@ export class Desenho2D {
     this._base = this._criarMaterial(null, {});
     this._ambienteProg = programa(gl, VS_ECRA, FS_AMBIENTE, "ambiente");
     this._luzProg = programa(gl, VS_ECRA, FS_LUZ, "luz 2D");
+    this._luzDirProg = programa(gl, VS_ECRA, FS_LUZ_DIR, "luz direcional 2D");
     this._sombraProg = programa(gl, VS_SOMBRA, FS_NADA, "sombra 2D");
 
     const plano = this._pixel([128, 128, 255, 255]);
@@ -235,6 +287,14 @@ export class Desenho2D {
   }
   removerLuz(l) {
     this.luzes.delete(l);
+  }
+  luzDirecional(opcoes) {
+    const l = new LuzDirecional2D(opcoes);
+    this.luzesDirecionais.add(l);
+    return l;
+  }
+  removerLuzDirecional(l) {
+    this.luzesDirecionais.delete(l);
   }
 
   /** Converte píxeis CSS do canvas (rato, toque) em coordenadas do mundo. */
@@ -597,6 +657,35 @@ export class Desenho2D {
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
+
+    // 2a. luzes direcionais globais (sol / lua 2D)
+    if (this.luzesDirecionais.size) {
+      const dp = this._luzDirProg;
+      gl.useProgram(dp.p);
+      gl.uniform1i(dp.u("uAlbedo"), 0);
+      gl.uniform1i(dp.u("uNormal"), 1);
+      for (const luzDir of this.luzesDirecionais) {
+        if (!luzDir.visivel || luzDir.intensidade <= 0) continue;
+        const rad = (luzDir.angulo * Math.PI) / 180;
+        const elev = Math.max(0.05, Number(luzDir.elevacao ?? 1.2));
+        const dx = Math.cos(rad);
+        const dy = Math.sin(rad);
+        const len = Math.hypot(dx, dy, elev) || 1;
+        const cl = lerCor(luzDir.cor);
+        gl.uniform3f(dp.u("uDir"), dx / len, dy / len, elev / len);
+        gl.uniform3f(
+          dp.u("uCor"),
+          cl[0] * luzDir.intensidade,
+          cl[1] * luzDir.intensidade,
+          cl[2] * luzDir.intensidade,
+        );
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        e.chamadas++;
+        e.luzes++;
+      }
+    }
+
+    // 2b. luzes pontuais e focos (cone) com sombras
     const lp = this._luzProg;
     const sp = this._sombraProg;
     gl.useProgram(lp.p);
@@ -647,6 +736,17 @@ export class Desenho2D {
       }
       const cl = lerCor(luz.cor);
       gl.uniform4f(lp.u("uLuz"), luz.x, luz.y, luz.altura, luz.raio);
+      const ab = Number(luz.abertura ?? 360);
+      if (ab >= 359.5) {
+        gl.uniform4f(lp.u("uLuzCone"), 1, 0, -2, -2);
+      } else {
+        const dir = Number(luz.direcao ?? 0);
+        const meia = (Math.max(1, ab) * Math.PI) / 360;
+        const suav = Math.max(0.01, Math.min(0.95, Number(luz.suavidade ?? 0.25)));
+        const cosExt = Math.cos(meia);
+        const cosInt = Math.cos(meia * (1 - suav));
+        gl.uniform4f(lp.u("uLuzCone"), Math.cos(dir), Math.sin(dir), cosInt, cosExt);
+      }
       gl.uniform3f(
         lp.u("uCor"),
         cl[0] * luz.intensidade,
@@ -668,6 +768,7 @@ export class Desenho2D {
     // 4. efeito de ecrã
     if (this.efeito) {
       if (this._efeitoCodigo !== this.efeito) {
+        if (this._efeitoProg) gl.deleteProgram(this._efeitoProg.p);
         this._efeitoCodigo = this.efeito;
         this._efeitoProg = programaEfeito(gl, this.efeito);
       }
@@ -681,6 +782,10 @@ export class Desenho2D {
       gl.uniform1f(p.u("uTempo"), this.tempo);
       gl.uniform2f(p.u("uResolucao"), w, h);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } else if (this._efeitoProg) {
+      gl.deleteProgram(this._efeitoProg.p);
+      this._efeitoProg = null;
+      this._efeitoCodigo = null;
     }
   }
 }
