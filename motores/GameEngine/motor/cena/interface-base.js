@@ -361,13 +361,14 @@ export class NoDeInterface extends NoCena {
     // Quando motor/ui (cena.css) está carregado, a geometria vai por variáveis CSS para os temas não precisarem de !important.
     const porVar = !!UI;
     const poe = (prop, varNome, val) => {
+      const tem = val !== "" && val !== null && val !== undefined;
       if (porVar) {
         s[prop] = "";
         // "initial" impede herdar variáveis de geometria (--uc-l, --uc-r, etc.) do pai.
-        s.setProperty(varNome, val ? String(val) : "initial");
+        s.setProperty(varNome, tem ? String(val) : "initial");
       } else {
         s.removeProperty(varNome);
-        s[prop] = val;
+        s[prop] = tem ? String(val) : "";
       }
     };
     s.display = this._mostra() ? "" : "none";

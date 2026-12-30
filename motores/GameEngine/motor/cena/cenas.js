@@ -45,6 +45,12 @@ import { Multidao } from "./multidao.js";
 import { Liquido } from "./liquido.js";
 import { TIPOS_DE_INTERFACE } from "./interface.js";
 import { No3D } from "./no3d.js";
+import { No2D } from "./no2d.js";
+import { Camara2D, Forma2D, Luz2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+import { SpriteAnimado2D } from "./sprite2d-animado.js";
+import { Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
+import { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
+import { Area2D, CorpoAnimado2D, CorpoDinamico2D, CorpoFixo2D, Personagem2D } from "./corpos2d.js";
 import { juntarCena, raizCompleta } from "./mudancas.js";
 
 NoCena.descricao =
@@ -56,6 +62,31 @@ export const TIPOS = new Map(
   Object.entries({
     No: NoCena,
     No3D,
+    No2D,
+    Sprite2D,
+    SpriteAnimado2D,
+    Forma2D,
+    Poligono2D,
+    Camara2D,
+    Paralaxe2D,
+    Luz2D,
+    OclusorLuz2D,
+    Mapa2D,
+    Texto2D,
+    Linha2D,
+    Rasto2D,
+    Particulas2D,
+    Caminho2D,
+    SeguirCaminho2D,
+    Marcador2D,
+    CorpoFixo2D,
+    CorpoDinamico2D,
+    CorpoAnimado2D,
+    Personagem2D,
+    Area2D,
+    Raio2D,
+    Projetil2D,
+    Som2D,
     Gerador,
     Bocados,
     Caminho3D,
@@ -115,6 +146,37 @@ export const TIPOS = new Map(
 );
 export const GRUPOS_DE_TIPOS = {
   Base: ["No3D", "No", "Gerador", "Bocados", "Caminho3D", "SeguirCaminho", "MapaDeGrelha"],
+  "2D · Base e câmara": [
+    "No2D",
+    "Camara2D",
+    "Paralaxe2D",
+    "Marcador2D",
+    "Caminho2D",
+    "SeguirCaminho2D",
+  ],
+  "2D · Visuais e luz": [
+    "Sprite2D",
+    "SpriteAnimado2D",
+    "Forma2D",
+    "Poligono2D",
+    "Mapa2D",
+    "Texto2D",
+    "Linha2D",
+    "Rasto2D",
+    "Particulas2D",
+    "Luz2D",
+    "OclusorLuz2D",
+  ],
+  "2D · Física e som": [
+    "CorpoFixo2D",
+    "CorpoDinamico2D",
+    "CorpoAnimado2D",
+    "Personagem2D",
+    "Area2D",
+    "Raio2D",
+    "Projetil2D",
+    "Som2D",
+  ],
   "O que se vê": [
     "Malha",
     "Modelo",

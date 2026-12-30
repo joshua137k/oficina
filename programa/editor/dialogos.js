@@ -203,13 +203,21 @@ export async function definicoes() {
               rotulo: "Física",
               tipo: "lista",
               valor: P.fisica ?? "jogo",
-              opcoes: [
-                { valor: "jogo", texto: "Jogo (rápida, muitos corpos)" },
-                { valor: "real", texto: "Real (mais exata, até cerca de 200 corpos)" },
-                { valor: "preciso", texto: "Real precisa (simulação, poucos corpos)" },
-              ],
+              opcoes:
+                P.modo === "2d"
+                  ? [
+                      { valor: "jogo", texto: "Jogo 2D (Rapier)" },
+                      { valor: "nenhuma", texto: "Nenhuma" },
+                    ]
+                  : [
+                      { valor: "jogo", texto: "Jogo (rápida, muitos corpos)" },
+                      { valor: "real", texto: "Real (mais exata, até cerca de 200 corpos)" },
+                      { valor: "preciso", texto: "Real precisa (simulação, poucos corpos)" },
+                    ],
               ajuda:
-                "As duas reais usam o motor de física da Oficina. O jogo não precisa de mudanças.",
+                P.modo === "2d"
+                  ? "Os jogos 2D usam a física 2D rápida."
+                  : "As duas reais usam o motor de física da Oficina. O jogo não precisa de mudanças.",
             },
             {
               nome: "resolucao",
@@ -313,12 +321,16 @@ export async function definicoes() {
     };
     Object.assign(P, {
       cenaPrincipal: r.cena,
-      gravidade: [P.gravidade?.[0] ?? 0, -r.gravidade, P.gravidade?.[2] ?? 0],
+      gravidade:
+        P.modo === "2d"
+          ? [P.gravidade?.[0] ?? 0, -r.gravidade]
+          : [P.gravidade?.[0] ?? 0, -r.gravidade, P.gravidade?.[2] ?? 0],
       resolucao: +r.resolucao,
       limiteFps: Number(r.limiteFps ?? 60),
       orcamento,
       toque: { ...P.toque, alavanca: r.alavanca },
     });
+    if (P.modo === "2d") P.fisica = r.fisica;
     E.orcamento = { ...E.orcamento, ...orcamento };
     if (!r.servidor) delete P.servidor;
     else if (r.servidor !== (P.servidor?.ficheiro ?? P.servidor)) P.servidor = r.servidor;
@@ -332,7 +344,7 @@ export async function definicoes() {
             "aviso",
             `textos/${e.lingua}.json: ${e.faltam.length} de ${e.total} textos por traduzir.`,
           );
-    if (r.fisica !== (P.fisica ?? "jogo")) {
+    if (P.modo !== "2d" && r.fisica !== (P.fisica ?? "jogo")) {
       const dito = await api("fisica", { id: E.p.id, qual: r.fisica });
       E.fisicaReal = r.fisica !== "jogo";
       if (/Aviso/.test(dito)) saida("aviso", dito);

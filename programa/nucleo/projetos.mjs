@@ -10,6 +10,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -203,7 +204,17 @@ export function gravar(p, caminho, dados, marca) {
   const novo = Buffer.isBuffer(dados) ? dados : Buffer.from(String(dados), "utf8");
   const tmp = f + ".oficina-tmp";
   writeFileSync(tmp, novo);
-  renameSync(tmp, f);
+  try {
+    renameSync(tmp, f);
+  } catch (e) {
+    if (e.code !== "EPERM" && e.code !== "EBUSY") throw e;
+    writeFileSync(f, novo);
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* ignora */
+    }
+  }
   return { marca: marcaDe(novo) };
 }
 export function criarPasta(p, caminho) {
@@ -229,7 +240,7 @@ export function paraOLixo(p, caminho) {
 }
 
 // ---------- criar ----------
-const TIPOS = ["jogo", "jogo-3d", "jogo-2d", "app", "app-gestao", "app-rust", "simulacao"];
+const TIPOS = ["jogo", "jogo2d", "jogo-3d", "jogo-2d", "app", "app-gestao", "app-rust", "simulacao"];
 /** A pasta de modelos/ de onde nasce cada tipo. O «app-rust» junta a dele por cima da «app». */
 const MODELOS = { simulacao: "simulacao", "app-gestao": "app-gestao" };
 export function criar({
@@ -255,7 +266,7 @@ export function criar({
     motorMjs(
       "novo",
       pasta,
-      ...(tipo === "jogo-2d" ? [] : ["--3d"]),
+      ...(tipo === "jogo-2d" || tipo === "jogo2d" ? [] : ["--3d"]),
       "--nome",
       nome,
       "--estilo",
@@ -263,8 +274,8 @@ export function criar({
       ...(vida ? ["--vida"] : []),
       ...(audio3d ? ["--audio3d"] : []),
     );
-    if (tipo === "jogo") {
-      cpSync(join(NUCLEO, "modelos", "jogo"), pasta, { recursive: true });
+    if (tipo === "jogo" || tipo === "jogo2d") {
+      cpSync(join(NUCLEO, "modelos", tipo), pasta, { recursive: true });
       if (vida) juntarVida({ pasta });
     }
   } else {

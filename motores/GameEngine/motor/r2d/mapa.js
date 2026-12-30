@@ -34,28 +34,45 @@ export class Mapa {
     return r;
   }
 
-  // junta mosaicos seguidos na mesma fila num só retângulo (menos corpos e menos arestas de sombra)
+  // junta mosaicos seguidos na mesma fila e depois funde filas iguais em altura (menos corpos e sem frestas nas sombras verticais)
   _juntar(filtro) {
-    const r = [];
+    const abertos = new Map();
+    const fechados = [];
     for (let f = 0; f < this.filas; f++) {
+      const desta = new Map();
       let inicio = -1;
       for (let c = 0; c <= this.colunas; c++) {
         const m = this.mosaicos[this._letra(c, f)];
         if (m && filtro(m)) {
           if (inicio < 0) inicio = c;
         } else if (inicio >= 0) {
-          const l = (c - inicio) * this.tamanho;
-          r.push({
-            x: inicio * this.tamanho + l / 2,
-            y: (f + 0.5) * this.tamanho,
-            l,
-            a: this.tamanho,
-          });
+          const chave = `${inicio}:${c}`;
+          const prev = abertos.get(chave);
+          if (prev) {
+            prev.f1 = f + 1;
+            desta.set(chave, prev);
+            abertos.delete(chave);
+          } else {
+            desta.set(chave, { c0: inicio, c1: c, f0: f, f1: f + 1 });
+          }
           inicio = -1;
         }
       }
+      for (const r of abertos.values()) fechados.push(r);
+      abertos.clear();
+      for (const [k, v] of desta) abertos.set(k, v);
     }
-    return r;
+    for (const r of abertos.values()) fechados.push(r);
+    return fechados.map((r) => {
+      const l = (r.c1 - r.c0) * this.tamanho;
+      const a = (r.f1 - r.f0) * this.tamanho;
+      return {
+        x: r.c0 * this.tamanho + l / 2,
+        y: r.f0 * this.tamanho + a / 2,
+        l,
+        a,
+      };
+    });
   }
 
   /** Cria os corpos fixos dos mosaicos sólidos. */

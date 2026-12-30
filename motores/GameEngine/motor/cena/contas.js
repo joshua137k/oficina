@@ -1,7 +1,25 @@
 // Contas das cenas: matrizes afins, ângulos em graus e triângulos.
-import { compor, decompor, GRAUS, identidade, multiplicar, quatEuler } from "../core/mat.js";
+import {
+  compor,
+  decompor,
+  GRAUS,
+  identidade,
+  multiplicar,
+  quatEixo,
+  quatEuler,
+  quatMultiplicar,
+} from "../core/mat.js";
 
-export { compor, decompor, GRAUS, identidade, multiplicar, quatEuler };
+export {
+  compor,
+  decompor,
+  GRAUS,
+  identidade,
+  multiplicar,
+  quatEixo,
+  quatEuler,
+  quatMultiplicar,
+};
 
 const q = [0, 0, 0, 1];
 /** Matriz local a partir de posição, rotação em graus (X, depois Y, depois Z) e escala. */

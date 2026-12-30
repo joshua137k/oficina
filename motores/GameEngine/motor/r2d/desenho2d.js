@@ -268,6 +268,7 @@ export class Desenho2D {
     altura = 1,
     {
       quadro = null,
+      uv = null,
       rot = 0,
       cor = null,
       alfa = 1,
@@ -324,7 +325,12 @@ export class Desenho2D {
     d[o + 5] = ancora ? ancora[0] : 0.5;
     d[o + 6] = ancora ? ancora[1] : 0.5;
     d[o + 7] = espelhar ? -1 : 1;
-    if (quadro) {
+    if (uv) {
+      d[o + 8] = uv[0];
+      d[o + 9] = uv[1];
+      d[o + 10] = uv[2];
+      d[o + 11] = uv[3];
+    } else if (quadro) {
       d[o + 8] = quadro[0] / tex.largura;
       d[o + 9] = quadro[1] / tex.altura;
       d[o + 10] = (quadro[0] + quadro[2]) / tex.largura;
@@ -358,7 +364,9 @@ export class Desenho2D {
     const s = Math.sin(rot);
     const a = largura / 2;
     const b = altura / 2;
-    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(8), x: 0, y: 0, r: 0 });
+    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(8), n: 4, x: 0, y: 0, r: 0 });
+    if (o.p.length < 8) o.p = new Float64Array(8);
+    o.n = 4;
     this._nOclusores++;
     // cantos no sentido contrário ao dos ponteiros do relógio
     const cantos = [-a, -b, a, -b, a, b, -a, b];
@@ -369,6 +377,41 @@ export class Desenho2D {
     o.x = x;
     o.y = y;
     o.r = Math.hypot(a, b);
+  }
+
+  /** Polígono arbitrário (lista de [x, y] no mundo) que projeta sombra 2D neste fotograma. */
+  oclusorPoligono(pontos) {
+    const count = pontos?.length ?? 0;
+    if (count < 3) return;
+    // garante orientação anti-horária (área com sinal > 0) para as normais apontarem para fora
+    let area = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < count; i++) {
+      const a = pontos[i];
+      const b = pontos[(i + 1) % count];
+      area += a[0] * b[1] - b[0] * a[1];
+      cx += a[0];
+      cy += a[1];
+    }
+    cx /= count;
+    cy /= count;
+    const inverter = area < 0;
+    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(count * 2), n: count, x: 0, y: 0, r: 0 });
+    if (o.p.length < count * 2) o.p = new Float64Array(count * 2);
+    o.n = count;
+    let raio = 0;
+    for (let i = 0; i < count; i++) {
+      const pt = pontos[inverter ? count - 1 - i : i];
+      o.p[i * 2] = pt[0];
+      o.p[i * 2 + 1] = pt[1];
+      const d = Math.hypot(pt[0] - cx, pt[1] - cy);
+      if (d > raio) raio = d;
+    }
+    o.x = cx;
+    o.y = cy;
+    o.r = raio;
+    this._nOclusores++;
   }
 
   comecar(tempo) {
@@ -464,18 +507,19 @@ export class Desenho2D {
     for (let i = 0; i < this._nOclusores; i++) {
       const o = this._oclusores[i];
       const p = o.p;
+      const nv = o.n ?? 4;
       if (Math.hypot(o.x - luz.x, o.y - luz.y) > luz.raio + o.r) continue;
       let dentro = true;
-      for (let e = 0; e < 4; e++) {
+      for (let e = 0; e < nv; e++) {
         const a = e * 2;
-        const b = ((e + 1) % 4) * 2;
+        const b = ((e + 1) % nv) * 2;
         if ((p[b] - p[a]) * (luz.y - p[a + 1]) - (p[b + 1] - p[a + 1]) * (luz.x - p[a]) < 0)
           dentro = false;
       }
       if (dentro) continue;
-      for (let e = 0; e < 4; e++) {
+      for (let e = 0; e < nv; e++) {
         const a = e * 2;
-        const b = ((e + 1) % 4) * 2;
+        const b = ((e + 1) % nv) * 2;
         const ax = p[a];
         const ay = p[a + 1];
         const bx = p[b];

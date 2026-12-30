@@ -1,6 +1,6 @@
 # Oficina
 
-A program for making 3D games and apps. It has an editor, a graphics engine and physics, and it opens in your browser.
+A program for making 2D and 3D games and apps. It has an editor, a graphics engine and physics, and it opens in your browser.
 
 The editor works with scenes, nodes, an Inspector, JavaScript scripts and signals. If you have used Godot, you will recognise it.
 
@@ -69,7 +69,6 @@ What the engine does, and its limits: `O-QUE-A-ENGINE-FAZ.md` (in Portuguese).
 
 ## Limits
 
-- There is no 2D scene editor: 2D games are made in code.
 - It does not build for iPhone or Mac.
 - Some tests need parts that are not included here, and they fail.
 

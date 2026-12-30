@@ -210,10 +210,14 @@ export function painelFicheiros(acoes) {
             valor: "No3D",
             opcoes: [
               { valor: "No3D", texto: "Um nó 3D (níveis, objetos)" },
-              { valor: "CorpoDinamico", texto: "Um corpo que cai (caixas, bolas)" },
+              { valor: "No2D", texto: "Um nó 2D (níveis e objetos 2D)" },
+              { valor: "Personagem2D", texto: "Um personagem 2D" },
+              { valor: "CorpoDinamico2D", texto: "Um corpo 2D que cai" },
+              { valor: "Area2D", texto: "Uma área 2D (moedas, portais)" },
+              { valor: "CorpoDinamico", texto: "Um corpo 3D que cai (caixas, bolas)" },
               { valor: "CorpoAnimado", texto: "Um corpo movido por guião (plataformas, portas)" },
-              { valor: "Personagem", texto: "Um personagem" },
-              { valor: "Area", texto: "Uma área que sente quem entra (moedas, armadilhas)" },
+              { valor: "Personagem", texto: "Um personagem 3D" },
+              { valor: "Area", texto: "Uma área 3D que sente quem entra (moedas, armadilhas)" },
               ...(E.tipos?.tipos.Ecra
                 ? [{ valor: "Ecra", texto: "Um ecrã de interface (HUD, menu, inventário)" }]
                 : []),

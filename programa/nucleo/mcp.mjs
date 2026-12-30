@@ -129,12 +129,12 @@ const F = {
         .join("\n"),
   },
   oficina_criar: {
-    d: "Cria um projeto. tipo: jogo (3D com cenas, o normal), jogo-3d ou jogo-2d (só código), app (HTML/CSS/JS, quase vazia), app-gestao (HTML/CSS/JS com menu, tabela, ficha, formulário validado e SQLite; o exemplo é o stock de uma loja), app-rust, simulacao (parâmetros, gráficos, três malhas, sorteio, medidas e CSV; o estudo escreve-se em estudo.js; instruções em motores/Simulacao/README.md).",
+    d: "Cria um projeto. tipo: jogo (3D com cenas, o normal), jogo2d (2D com cenas e editor), jogo-3d ou jogo-2d (só código), app (HTML/CSS/JS, quase vazia), app-gestao (HTML/CSS/JS com menu, tabela, ficha, formulário validado e SQLite; o exemplo é o stock de uma loja), app-rust, simulacao (parâmetros, gráficos, três malhas, sorteio, medidas e CSV; o estudo escreve-se em estudo.js; instruções em motores/Simulacao/README.md).",
     p: {
       nome: { type: "string" },
       tipo: {
         type: "string",
-        enum: ["jogo", "jogo-3d", "jogo-2d", "app", "app-gestao", "app-rust", "simulacao"],
+        enum: ["jogo", "jogo2d", "jogo-3d", "jogo-2d", "app", "app-gestao", "app-rust", "simulacao"],
       },
       fisica: {
         type: "string",
@@ -216,7 +216,13 @@ const F = {
       } catch (e) {
         if (e.codigo !== 404 || !a.criar) throw e;
         if (!f.endsWith(".cena.json")) throw new P.Erro("o nome tem de acabar em .cena.json");
-        c = { cena: { formato: 1, raiz: { tipo: "No3D", nome: basename(f, ".cena.json") } } };
+        let raizTipo = "No3D";
+        try {
+          if (JSON.parse(P.ler(p, "projeto.json").texto).modo === "2d") raizTipo = "No2D";
+        } catch {
+          /* mantém No3D */
+        }
+        c = { cena: { formato: 1, raiz: { tipo: raizTipo, nome: basename(f, ".cena.json") } } };
       }
       const saber = C.saberDoProjeto(p, f);
       const { cena, feitos, avisos, antes, depois } = C.mudar(c.cena, a.operacoes, T, saber);
@@ -436,7 +442,7 @@ const F = {
         const cam =
           a.de === "camara"
             ? (function v(n) {
-                if (n.tipo === "Camara") return n._id;
+                if (n.tipo === "Camara" || n.tipo === "Camara2D") return n._id;
                 for (const x of n.filhos ?? []) {
                   const r = v(x);
                   if (r) return r;
@@ -533,7 +539,18 @@ const F = {
         await pausa(400);
         for (const q of a.passos ?? []) {
           if (q.tecla) await g.tecla(q.tecla, Math.min(8000, q.ms ?? 80));
-          if (q.esperar) await pausa(Math.min(15000, q.esperar));
+          if (q.esperar) {
+            const limite = 120000;
+            const total = Math.max(0, Math.min(limite, Number(q.esperar) || 0));
+            if (q.esperar > limite)
+              notas.push(`esperar limitado a ${limite} ms (pediste ${q.esperar} ms).`);
+            for (let falta = total; falta > 0; ) {
+              const passo = Math.min(5000, falta);
+              await pausa(passo);
+              falta -= passo;
+              if (falta > 0) await g.avaliar("1").catch(() => {});
+            }
+          }
           if (q.toque) {
             const [x, y] = q.toque;
             await g.rato("mover", x, y);
@@ -589,6 +606,7 @@ const F = {
                   acabamento: +(t.acabamento ?? 0).toFixed(2),
                 },
                 triangulos: re?.triangulos,
+                sprites: re?.sprites,
                 chamadas: re?.chamadas,
                 erros: e.erros,
                 materiais: r?.resumoMateriais?.(3) ?? [],
@@ -599,8 +617,12 @@ const F = {
           .catch(() => null);
         const linhasResumo = [];
         if (n) {
+          const contagem =
+            n.triangulos !== undefined
+              ? `${n.triangulos} triângulos`
+              : `${n.sprites ?? 0} sprites`;
           linhasResumo.push(
-            `Neste PC: ${n.fps} fps, ${n.triangulos} triângulos, ${n.chamadas} chamadas, ${n.erros} erros no jogo.`,
+            `Neste PC: ${n.fps} fps, ${contagem}, ${n.chamadas} chamadas, ${n.erros} erros no jogo.`,
           );
           const p = n.partes;
           linhasResumo.push(
@@ -962,8 +984,12 @@ const F = {
           ]
             .filter(([v, max]) => v > max)
             .map(([v, max, n, u]) => `${n} (${v} > ${max}${u})`);
+          const eh2d = d.triangulos === undefined && d.sprites !== undefined;
+          const detalheGpu = eh2d
+            ? `${d.sprites} sprites, ${d.chamadas} chamadas, ${d.luzes ?? 0} luzes`
+            : `${d.triangulos} triângulos, ${d.chamadas} chamadas, ${(d.memoriaGpu / MB).toFixed(1)} MB na placa (${d.texturas} texturas, ${d.malhas} malhas, ${d.buffers} buffers, ${d.programas} shaders)`;
           linhas.push(
-            `\nMedição do jogo em ${f} (1280 × 720, neste PC): ${Math.round(d.fps)} fps, CPU ${d.msCpu.toFixed(2)} ms por fotograma a 60 por segundo (física ${d.msFisica.toFixed(2)}), GPU ${Number.isFinite(d.msGpu) ? d.msGpu.toFixed(2) + " ms" : "n/d"}, ${d.triangulos} triângulos, ${d.chamadas} chamadas, ${(d.memoriaGpu / MB).toFixed(1)} MB na placa (${d.texturas} texturas, ${d.malhas} malhas, ${d.buffers} buffers, ${d.programas} shaders), ${d.nos} nós.`,
+            `\nMedição do jogo em ${f} (1280 × 720, neste PC): ${Math.round(d.fps)} fps, CPU ${d.msCpu.toFixed(2)} ms por fotograma a 60 por segundo (física ${d.msFisica.toFixed(2)}), GPU ${Number.isFinite(d.msGpu) ? d.msGpu.toFixed(2) + " ms" : "n/d"}, ${detalheGpu}, ${d.nos} nós.`,
           );
           linhas.push(
             acima.length

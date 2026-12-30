@@ -73,6 +73,7 @@ const quantos = (n) =>
       ? Math.round(n / 1e3).toLocaleString("pt-PT") + " mil"
       : Math.round(n).toLocaleString("pt-PT");
 const contas = (s) => {
+  if (s.sprites !== undefined) return `${quantos(s.sprites)} sprites, ${s.chamadas} chamadas`;
   const p = [
     ["imagem", s.trianguloImagem],
     ["sombras", s.trianguloSombra],
@@ -468,8 +469,10 @@ const daVista = {
   },
   tecla: (e) => atalho({ ...e, target: document.body, preventDefault() {} }, true),
   importar: tenta(async (fs, ponto) => {
+    const em2d = !!infoDe(doc()?.raiz)?.T?.doisD;
     for (const f of await trazer(fs))
-      if (/^(glb|gltf|cena)$/.test(extDe(f))) await acoes.largar(f, ponto, null);
+      if (/^(glb|gltf|cena)$/.test(extDe(f)) || (em2d && /^(png|jpe?g|webp)$/.test(extDe(f))))
+        await acoes.largar(f, ponto, null);
   }),
   estatisticas(s) {
     const o = E.orcamento;
@@ -1196,6 +1199,8 @@ const acoes = {
       return porNo({ tipo: "Som", nome: N, props: { ficheiro: f } }, ponto, paiId);
     if (/^(png|jpe?g|webp|svg)$/.test(x) && infoDe(d.raiz).T?.interface)
       return porNo({ tipo: "Imagem", nome: N, props: { ficheiro: f } }, ponto, paiId);
+    if (/^(png|jpe?g|webp)$/.test(x) && infoDe(d.raiz).T?.doisD && !paiId)
+      return porNo({ tipo: "Sprite2D", nome: N, props: { textura: f } }, ponto, paiId);
     if (/^(png|jpe?g|webp)$/.test(x)) {
       const n = d.escolhido;
       if (n && "textura" in infoDe(n).props) return d.definir([n._id], "textura", f, "", false);
@@ -1597,6 +1602,15 @@ async function porNo(dados, ponto = null, paiId = null) {
       };
     else if (Tp?.interface && !Tp.fluem && !dados.cena && i.props.canto === "cima-esquerda")
       dados = { ...dados, props: { desvio: [20, 20], ...dados.props } };
+    return acoes.escolher([d.juntar(pai._id, dados)]);
+  }
+  if (i.T?.doisD) {
+    if (ponto) dados = { ...dados, props: { ...dados.props, pos: ponto.slice(0, 2) } };
+    else if (pai === d.raiz && v) {
+      const c = await v.centro();
+      if (doc() !== d || !d.no(pai._id)) return;
+      dados = { ...dados, props: { ...dados.props, pos: [c[0] ?? 0, c[1] ?? 0] } };
+    }
     return acoes.escolher([d.juntar(pai._id, dados)]);
   }
   if (ponto && i.T?.espaco !== false) dados = { ...dados, props: { ...dados.props, pos: ponto } };

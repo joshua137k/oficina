@@ -16,6 +16,12 @@ export { Biblioteca, GRUPOS_DE_TIPOS, juntarCena, registarTipo, TIPOS } from "./
 export { seguirMontado } from "./mudancas.js";
 export { esquemaDoGuiao, Guiao } from "./guiao.js";
 export { esquemaDe, No3D, NoCena, P, sinaisDe } from "./no3d.js";
+export { No2D, render2dDe } from "./no2d.js";
+export { Camara2D, Forma2D, Luz2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+export { SpriteAnimado2D } from "./sprite2d-animado.js";
+export { Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
+export { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
+export { Area2D, CorpoAnimado2D, CorpoDinamico2D, CorpoFixo2D, Personagem2D } from "./corpos2d.js";
 export * from "./visuais.js";
 export { atingir, Inimigo, Navegacao, Projetil } from "./inteligencia.js";
 export { ObstaculoNav } from "./obstaculo-nav.js";
@@ -132,7 +138,7 @@ export class ArvoreDeCenas extends Arvore {
   }
   desenhar(dt, alfa) {
     if (!this.jogo.pausado) this._animar(dt, "imagem");
-    this.dividido.acertar();
+    if (this.jogo.modo !== "2d") this.dividido.acertar();
     super.desenhar(dt, alfa);
     // depois de as câmaras se mexerem: os sprites viram-se para onde elas ficaram
     for (const sprite of this._grupos.get("_sprites") ?? []) sprite._acertar();
@@ -265,7 +271,9 @@ export class ArvoreDeCenas extends Arvore {
     const r = this.jogo?.render;
     const quadro = () =>
       new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-    this.mudarCena(this.cenas.criar({ tipo: "No3D", nome: "Vazio" }));
+    this.mudarCena(
+      this.cenas.criar({ tipo: this.jogo?.modo === "2d" ? "No2D" : "No3D", nome: "Vazio" }),
+    );
     if (!this._aCorrer) {
       this._limpar();
       this._acabar();
@@ -309,6 +317,7 @@ export class ArvoreDeCenas extends Arvore {
 }
 
 export const PROJETO = {
+  modo: "3d",
   cenaPrincipal: "cenas/principal.cena.json",
   cenaDeAbertura: "",
   tempoDeAbertura: 0,
@@ -349,12 +358,16 @@ export async function correrProjeto({
   const r = await fetch(new URL(projeto, base));
   const dados = { ...PROJETO, ...(r.ok ? await r.json() : null) };
   for (const m of dados.modulos ?? []) await import(new URL(m, base).href); // tipos de nó próprios (registarTipo)
+  const modo = dados.modo === "2d" ? "2d" : "3d";
   const jogo = await criarJogo({
-    modo: "3d",
+    modo,
     fisica:
       dados.fisica === "nenhuma"
         ? false
-        : { gravidade: dados.gravidade, motor: dados.fisica ?? "jogo" },
+        : {
+            gravidade: dados.gravidade ?? (modo === "2d" ? [0, -25] : [0, -20, 0]),
+            motor: modo === "2d" ? "jogo" : (dados.fisica ?? "jogo"),
+          },
     maxDpr: dados.resolucao,
     limiteFps: dados.limiteFps,
     desenvolvimento: dados.desenvolvimento,
@@ -362,7 +375,7 @@ export async function correrProjeto({
   });
   for (const [n, t] of Object.entries(dados.entradas ?? {})) jogo.input.acao(n, t);
   if (matchMedia("(pointer: coarse)").matches) jogo.recursos.maxImagem = dados.texturasNoTelemovel;
-  jogo.render.compilarEmParalelo = true; // os shaders compilam todos ao mesmo tempo
+  if (modo === "3d") jogo.render.compilarEmParalelo = true; // os shaders compilam todos ao mesmo tempo
   if (dados.linguas?.length > 1)
     await porLinguas(dados.linguas, base).catch((e) => console.error(e));
   const arvore = new ArvoreDeCenas(jogo).ligarAo(jogo);
@@ -404,7 +417,7 @@ export async function correrProjeto({
     await arvore.irPara(alvo);
     fase("nos");
     // o que está escondido compila depois de o jogo abrir
-    await jogo.render.pronto(null, (m) => m.visivel !== false);
+    await jogo.render.pronto?.(null, (m) => m.visivel !== false);
     fase("shaders");
     await Promise.all(arvore._esperas);
     fase("esperas");
@@ -417,6 +430,6 @@ export async function correrProjeto({
     arvore._aCorrer = true;
     jogo.iniciar();
   }
-  requestAnimationFrame(() => requestAnimationFrame(() => jogo.render.pronto()));
+  requestAnimationFrame(() => requestAnimationFrame(() => jogo.render.pronto?.()));
   return { jogo, arvore };
 }

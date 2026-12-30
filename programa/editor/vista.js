@@ -9,7 +9,7 @@ const dizer = (m) => {
     parent.postMessage(JSON.parse(JSON.stringify(m)), "*");
   }
 };
-const { criarJogo } = await import(new URL("./motor/index.js", document.baseURI));
+const { criarJogo, Desenho2D } = await import(new URL("./motor/index.js", document.baseURI));
 let C;
 try {
   C = await import(new URL("./motor/cena/index.js", document.baseURI));
@@ -458,6 +458,16 @@ const CUBO = render.malha.caixa(1, 1, 1);
 
 const v2 = (await import("./vista2d.js")).criarVista2D({
   C,
+  arvore,
+  nos,
+  vista,
+  cores: { sel: "#ff9d3c", ativo: "#ffd84a", livre: "#e8ecf2", fisica: "#5ed0ff" },
+  donoDe,
+  encaixe: () => encaixe,
+});
+const v2j = (await import("./vista-jogo2d.js")).criarVistaJogo2D({
+  C,
+  Desenho2D,
   arvore,
   nos,
   vista,
@@ -1618,7 +1628,7 @@ canvas.addEventListener("dblclick", () => {
 addEventListener("contextmenu", (e) => e.preventDefault());
 let voo = 8;
 addEventListener("keydown", (e) => {
-  if (v2.tecla(e)) return;
+  if (v2.tecla(e) || v2j.tecla(e)) return;
   teclas.add(e.code);
   if (rato && (e.key === "Shift" || e.key === "Control"))
     rato[e.key === "Shift" ? "shift" : "ctrl"] = true;
@@ -1964,6 +1974,7 @@ Object.assign(vista, {
               !!K.interface &&
               !!Object.getOwnPropertyDescriptor(donoDoFluem(K), "fluem")?.get.call({}),
             espaco: K.prototype instanceof C.No3D || K === C.No3D,
+            doisD: K.prototype instanceof C.No2D || K === C.No2D,
             prontos: K.prontos,
           },
         ]),
@@ -2146,6 +2157,7 @@ Object.assign(vista, {
       mostrarPrevia(era.t);
     }
     v2.entrar(raiz);
+    v2j.entrar(raiz);
     vista.isolar(sos);
     return [...falhas];
   },
@@ -2343,9 +2355,11 @@ Object.assign(vista, {
     escolhidos = ids.filter((i) => nos.has(i));
     sobre = null;
     v2.escolher(escolhidos);
+    v2j.escolher(escolhidos);
   },
   ferramenta(f) {
     largarPincel();
+    v2j.ferramenta(f);
     ferramenta = f;
   },
   espaco(l) {
@@ -2407,11 +2421,18 @@ Object.assign(vista, {
         orb.subida = (Math.asin(-f[1]) * 180) / Math.PI;
       }
     }
+    if (v2j.ativo) {
+      v2j.pelaCamara(id);
+      porCamara = id;
+      vista.ao.camara?.(id);
+      return;
+    }
     porCamara = id;
     vista.ao.camara?.(id);
   },
   focar(id) {
     if (v2.ativo) return v2.enquadrar(nos.has(id) && nos.get(id) !== raiz ? nos.get(id) : null);
+    if (v2j.ativo) return v2j.enquadrar(nos.has(id) && nos.get(id) !== raiz ? nos.get(id) : null);
     const n = nos.get(id) ?? (isolados ? nos.get(isolados[0]) : raiz);
     if (!n) return;
     porCamara = null;
@@ -2428,6 +2449,7 @@ Object.assign(vista, {
   isolar(ids = null) {
     const l = (Array.isArray(ids) ? ids : [ids]).filter((i) => nos.has(i));
     isolados = l.length && !l.includes(raiz?._id) ? l : null;
+    v2j.isolar(isolados);
     aplicarEscondidosEditorUi();
     vista.ao.isolou?.(isolados && [...isolados]);
   },
@@ -2442,6 +2464,10 @@ Object.assign(vista, {
       await document.fonts.ready;
       await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
       if (id) v2.enquadrar(nos.get(id));
+      return;
+    }
+    if (v2j.ativo) {
+      if (id) v2j.enquadrar(nos.get(id));
       return;
     }
     const fim = performance.now() + ms;
@@ -2488,7 +2514,12 @@ Object.assign(vista, {
     return saida;
   },
   /** O ponto da cena por baixo deste sítio do ecrã. */
-  sitioEm: (x, y) => (v2.ativo ? v2.sitioEm(x, y) : pontoLivre(x, y).map((v) => +v.toFixed(3))),
+  sitioEm: (x, y) =>
+    v2.ativo
+      ? v2.sitioEm(x, y)
+      : v2j.ativo
+        ? v2j.sitioEm(x, y)
+        : pontoLivre(x, y).map((v) => +v.toFixed(3)),
   lugar(id) {
     const n = nos.get(id);
     return n?.pos ? { pos: [...n.pos], rot: [...n.rot], escala: [...n.escala] } : null;
@@ -2519,7 +2550,7 @@ Object.assign(vista, {
       ],
     };
   },
-  centro: () => orb.alvo.map((v) => +v.toFixed(2)),
+  centro: () => (v2j.ativo ? v2j.centro() : orb.alvo.map((v) => +v.toFixed(2))),
   /** O ficheiro mudou: da próxima vez lê-se outra vez. Até lá fica o que havia, porque um nó pode refazer-se antes de o novo chegar. */
   esquecer(ficheiro) {
     const c = arvore.cenas;
@@ -2528,14 +2559,23 @@ Object.assign(vista, {
     if (v) c._valores.set(ficheiro, v);
     arvore.cenas.versao = Date.now().toString(36);
   },
-  estatisticas: () => ({
-    ...render.estatisticas,
-    memoriaJs: performance.memory?.usedJSHeapSize ?? null,
-    fps: jogo.estatisticas.fps,
-    msCpu: jogo.estatisticas.msCpu,
-    msFisica: jogo.estatisticas.msFisica,
-    nos: nos.size,
-  }),
+  estatisticas: () =>
+    v2j.ativo
+      ? {
+          ...v2j.estatisticas(),
+          memoriaJs: performance.memory?.usedJSHeapSize ?? null,
+          fps: jogo.estatisticas.fps,
+          msCpu: jogo.estatisticas.msCpu,
+          msFisica: jogo.estatisticas.msFisica,
+        }
+      : {
+          ...render.estatisticas,
+          memoriaJs: performance.memory?.usedJSHeapSize ?? null,
+          fps: jogo.estatisticas.fps,
+          msCpu: jogo.estatisticas.msCpu,
+          msFisica: jogo.estatisticas.msFisica,
+          nos: nos.size,
+        },
   /** Quanto gasta a cena e cada nó, no editor (sem guiões). O jogo a correr mede-se nele próprio. */
   diagnostico() {
     if (!arvore.diagnostico) return { ...vista.estatisticas(), porNo: null }; // motor antigo
@@ -2584,6 +2624,11 @@ const desenhar = jogo.desenhar;
 let mudou = 0;
 jogo.desenhar = (dt, alfa) => {
   if (v2.ativo) return v2.desenhar();
+  if (v2j.ativo) {
+    v2j.desenhar(dt);
+    if (++mudou % 20 === 0) vista.ao.estatisticas?.(vista.estatisticas());
+    return;
+  }
   voar(dt);
   if (traco) esculpirAgora(dt);
   if (previa?.toca) avancarPrevia(dt);
@@ -2695,7 +2740,7 @@ const apresentar = render.apresentar.bind(render);
 // vista de longe, a névoa do jogo taparia a cena toda. De frente, de cima e dos lados também: aí a câmara está sempre a 400 m ou mais.
 // Com um nó isolado não há névoa nem céu: um fundo liso, para se ver o feitio dele.
 render.apresentar = (dt) => {
-  if (v2.ativo) return;
+  if (v2.ativo || v2j.ativo) return;
   const { nevoa, ar, fundo } = render;
   const longe = (d) => isolados || (!porCamara && (orb.orto || orb.dist > d));
   const volta = isolados && raiz ? esconderOsOutros() : null;

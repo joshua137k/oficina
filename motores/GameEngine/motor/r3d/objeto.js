@@ -1,5 +1,5 @@
 // Um objeto no desenho: onde está, que tamanho tem, a cor e se se vê. E o tamanho de uma malha.
-import { quatEuler, corLinear } from "../core/mat.js";
+import { quatEixo, quatEuler, quatMultiplicar, corLinear } from "../core/mat.js";
 
 /**
  * Uma cópia de uma malha com um material. Todas as cópias iguais são desenhadas numa só chamada.
@@ -44,6 +44,24 @@ export class Objeto {
   /** Quaternião [x, y, z, w]. */
   rotacao(q) {
     this.t.set(q, 4);
+    return this._escrever();
+  }
+  /** Define a rotação à volta de um eixo [x, y, z] por um ângulo em radianos. */
+  rodarEixo(eixo, angulo) {
+    quatEixo(eixo, angulo, (this._q ||= [0, 0, 0, 1]));
+    this.t.set(this._q, 4);
+    return this._escrever();
+  }
+  /** Roda mais um ângulo (em radianos) à volta de um eixo [x, y, z] (mundo, ou local se local=true). */
+  girarEixo(eixo, angulo, local = false) {
+    const passo = quatEixo(eixo, angulo, (this._q ||= [0, 0, 0, 1]));
+    const atual = [this.t[4], this.t[5], this.t[6], this.t[7]];
+    const fim = local ? quatMultiplicar(atual, atual, passo) : quatMultiplicar(atual, passo, atual);
+    const l = Math.hypot(fim[0], fim[1], fim[2], fim[3]) || 1;
+    this.t[4] = fim[0] / l;
+    this.t[5] = fim[1] / l;
+    this.t[6] = fim[2] / l;
+    this.t[7] = fim[3] / l;
     return this._escrever();
   }
   escala(x, y = x, z = x) {

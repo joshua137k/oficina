@@ -1,0 +1,97 @@
+{
+  "formato": 1,
+  "raiz": {
+    "tipo": "No2D",
+    "nome": "Nivel",
+    "filhos": [
+      {
+        "tipo": "Camara2D",
+        "nome": "Camara",
+        "props": {
+          "altura": 12,
+          "seguir": "../Jogador",
+          "suavizar": 8,
+          "limitar": true,
+          "limitesX": [-12, 14],
+          "limitesY": [-5, 10],
+          "fundo": "#0f172a",
+          "ambiente": "#7a86a8"
+        }
+      },
+      {
+        "tipo": "CorpoFixo2D",
+        "nome": "Chao",
+        "props": { "pos": [0, -3], "tamanho": [22, 1.2] },
+        "filhos": [
+          {
+            "tipo": "Forma2D",
+            "nome": "Corpo",
+            "props": { "tamanho": [22, 1.2], "cor": "#334155", "sombra": true }
+          }
+        ]
+      },
+      {
+        "tipo": "CorpoFixo2D",
+        "nome": "Plataforma",
+        "props": { "pos": [4, -0.5], "tamanho": [4.5, 0.7] },
+        "filhos": [
+          {
+            "tipo": "Forma2D",
+            "nome": "Corpo",
+            "props": { "tamanho": [4.5, 0.7], "cor": "#475569", "sombra": true }
+          }
+        ]
+      },
+      {
+        "tipo": "Personagem2D",
+        "nome": "Jogador",
+        "props": { "pos": [-3, -1], "velocidade": 7, "salto": 11.5, "saltosMaximos": 2 },
+        "filhos": [
+          {
+            "tipo": "Forma2D",
+            "nome": "Visual",
+            "props": { "tamanho": [0.7, 1.3], "cor": "#38bdf8", "camada": 2 }
+          },
+          {
+            "tipo": "Rasto2D",
+            "nome": "Rasto",
+            "props": { "duracao": 0.25, "larguraInicio": 0.45, "corInicio": "#38bdf8", "corFim": "#1d4ed8", "camada": 1 }
+          },
+          {
+            "tipo": "Luz2D",
+            "nome": "Lanterna",
+            "props": { "cor": "#bae6fd", "intensidade": 1.1, "raio": 7, "altura": 2 }
+          }
+        ]
+      },
+      {
+        "tipo": "Area2D",
+        "nome": "Estrela",
+        "props": { "pos": [4, 0.8], "forma": "bola", "raio": 0.5 },
+        "guiao": { "ficheiro": "guioes/coletavel2d.js" },
+        "filhos": [
+          {
+            "tipo": "Poligono2D",
+            "nome": "Brilho",
+            "props": { "formaPronta": "estrela", "raio": 0.45, "cor": "#fbbf24", "borda": 2, "corBorda": "#fef3c7", "semLuz": true, "camada": 3 }
+          },
+          {
+            "tipo": "Particulas2D",
+            "nome": "Faiscas",
+            "props": { "porSegundo": 14, "vida": 0.6, "abertura": 360, "velocidadeMin": 0.4, "velocidadeMax": 1.4, "gravidade": [0, 0.5], "tamanhoInicio": 0.14, "tamanhoFim": 0.02, "corInicio": "#fef08a", "corFim": "#f59e0b", "camada": 2 }
+          },
+          {
+            "tipo": "Luz2D",
+            "nome": "LuzEstrela",
+            "props": { "cor": "#fde68a", "intensidade": 1.2, "raio": 4.5, "sombra": false }
+          }
+        ]
+      },
+      {
+        "tipo": "Texto2D",
+        "nome": "Placa",
+        "props": { "pos": [-3, 1.5], "texto": "WASD + Espaço (salto duplo!)", "altura": 0.55, "cor": "#e2e8f0", "opacidadeFundo": 0.45, "camada": 4 }
+      }
+    ]
+  }
+}

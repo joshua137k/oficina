@@ -1,6 +1,6 @@
 # Oficina
 
-Um programa para fazer jogos 3D e apps. Tem editor, motor gráfico e física, e abre no browser.
+Um programa para fazer jogos 2D e 3D e apps. Tem editor, motor gráfico e física, e abre no browser.
 
 O editor trabalha com cenas, nós, um Inspetor, guiões em JavaScript e sinais. Quem já usou o Godot reconhece-o.
 
@@ -67,7 +67,6 @@ O que a engine faz e os limites dela: `O-QUE-A-ENGINE-FAZ.md`.
 
 ## Limites
 
-- Não há editor de cenas em 2D: um jogo 2D faz-se por código.
 - Não compila para iPhone nem Mac.
 - Alguns testes precisam de peças que não vêm aqui, e falham.
 

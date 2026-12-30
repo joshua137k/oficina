@@ -2,12 +2,17 @@
 import { No } from "../nos/no.js";
 import { Sinal } from "../nos/sinal.js";
 import {
+  compor,
   decompor,
   deTransformacao,
+  GRAUS,
   grausDeQuat,
   identidade,
   inversa,
   multiplicar,
+  quatEixo,
+  quatEuler,
+  quatMultiplicar,
 } from "./contas.js";
 import { juntarMalhasDoNo } from "./juntar.js";
 
@@ -373,6 +378,8 @@ export class No3D extends NoCena {
     this._m = identidade();
     this._local = identidade();
     this._feito = new Float64Array(9).fill(NaN);
+    this._quat = null;
+    this._quatMudou = false;
     this._versao = 0;
     this._vPai = -1;
     this._pai3 = null;
@@ -465,6 +472,34 @@ export class No3D extends NoCena {
     return this;
   }
 
+  /** Quaternião local [x, y, z, w]. */
+  get quat() {
+    if (this._quat) return [...this._quat];
+    return quatEuler(this.rot[0] * GRAUS, this.rot[1] * GRAUS, this.rot[2] * GRAUS);
+  }
+  /** Define a rotação local diretamente por quaternião [x, y, z, w] (evita gimbal lock de Euler). */
+  rotacao(q) {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    this._quat = [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+    this._quatMudou = true;
+    grausDeQuat(this._quat, this.rot);
+    this._feito[3] = this.rot[0];
+    this._feito[4] = this.rot[1];
+    this._feito[5] = this.rot[2];
+    return this;
+  }
+  /** Define a rotação local à volta de um eixo [x, y, z] por um ângulo em graus. */
+  rodarEixo(eixo, graus) {
+    return this.rotacao(quatEixo(eixo, graus * GRAUS));
+  }
+  /** Roda mais um ângulo (em graus) à volta de um eixo [x, y, z] (pai, ou local se local=true). */
+  girarEixo(eixo, graus, local = false) {
+    const passo = quatEixo(eixo, graus * GRAUS);
+    const atual = this.quat;
+    const fim = local ? quatMultiplicar([0, 0, 0, 1], atual, passo) : quatMultiplicar([0, 0, 0, 1], passo, atual);
+    return this.rotacao(fim);
+  }
+
   /** Vira a frente (-Z) para um ponto do mundo. */
   olharPara(x, y, z) {
     const [a, b, c] = this.mundo;
@@ -507,22 +542,25 @@ export class No3D extends NoCena {
     const r = this.rot;
     const e = this.escala;
     const pai = this._pai3;
+    const rotIgual = f[3] === r[0] && f[4] === r[1] && f[5] === r[2];
     const igual =
+      !this._quatMudou &&
       f[0] === p[0] &&
       f[1] === p[1] &&
       f[2] === p[2] &&
-      f[3] === r[0] &&
-      f[4] === r[1] &&
-      f[5] === r[2] &&
+      rotIgual &&
       f[6] === e[0] &&
       f[7] === e[1] &&
       f[8] === e[2];
     if (igual && this._vPai === (pai ? pai._versao : 0)) return false;
     if (!igual) {
+      if (!rotIgual && !this._quatMudou) this._quat = null;
+      this._quatMudou = false;
       f.set(p, 0);
       f.set(r, 3);
       f.set(e, 6);
-      deTransformacao(this._local, p, r, e);
+      if (this._quat) compor(this._local, p, this._quat, e);
+      else deTransformacao(this._local, p, r, e);
     }
     this._vPai = pai ? pai._versao : 0;
     multiplicar(this._m, pai ? pai._m : I, this._local);

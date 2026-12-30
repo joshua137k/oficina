@@ -63,6 +63,7 @@ import { verificarProjeto } from "./verificar.mjs";
 const FICHEIROS_DA_VISTA = new Set([
   "vista.js",
   "vista2d.js",
+  "vista-jogo2d.js",
   "api-motor.js",
   "dentro.js",
   "mudancas.js",

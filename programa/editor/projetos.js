@@ -46,7 +46,8 @@ export async function ecraProjetos(raiz, abrir) {
           tipo: "opcoes",
           valor: "jogo",
           opcoes: [
-            { valor: "jogo", texto: "Jogo 3D", ajuda: "Com cenas e nós, no editor" },
+            { valor: "jogo", texto: "Jogo 3D", ajuda: "Com cenas e nós 3D, no editor" },
+            { valor: "jogo2d", texto: "Jogo 2D", ajuda: "Com cenas e nós 2D, no editor" },
             { valor: "app", texto: "App", ajuda: "HTML, CSS e JavaScript" },
             {
               valor: "app-gestao",

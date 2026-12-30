@@ -204,6 +204,41 @@ export function quatEuler(x, y, z, o = [0, 0, 0, 1]) {
   return o;
 }
 
+/** Quaternião a partir de um eixo [x, y, z] e de um ângulo em radianos. */
+export function quatEixo(eixo, angulo, o = [0, 0, 0, 1]) {
+  const l = Math.hypot(eixo[0], eixo[1], eixo[2]);
+  if (l < 1e-12) {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 0;
+    o[3] = 1;
+    return o;
+  }
+  const s = Math.sin(angulo / 2) / l;
+  o[0] = eixo[0] * s;
+  o[1] = eixo[1] * s;
+  o[2] = eixo[2] * s;
+  o[3] = Math.cos(angulo / 2);
+  return o;
+}
+
+/** Multiplica dois quaterniões: o = a * b (aplica b e depois a). */
+export function quatMultiplicar(o, a, b) {
+  const ax = a[0];
+  const ay = a[1];
+  const az = a[2];
+  const aw = a[3];
+  const bx = b[0];
+  const by = b[1];
+  const bz = b[2];
+  const bw = b[3];
+  o[0] = aw * bx + ax * bw + ay * bz - az * by;
+  o[1] = aw * by - ax * bz + ay * bw + az * bx;
+  o[2] = aw * bz + ax * by - ay * bx + az * bw;
+  o[3] = aw * bw - ax * bx - ay * by - az * bz;
+  return o;
+}
+
 /** Interpolação esférica entre dois quaterniões guardados em arrays. */
 export function slerp(o, oo, a, ao, b, bo, t) {
   let bx = b[bo];
