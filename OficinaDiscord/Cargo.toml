@@ -1,0 +1,12 @@
+[package]
+name = "oficina-discord"
+version = "1.0.0"
+edition = "2021"
+description = "Ponte leve de Discord Rich Presence para jogos feitos na Oficina a correr no navegador."
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
