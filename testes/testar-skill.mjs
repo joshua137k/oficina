@@ -60,10 +60,15 @@ verifica("os nós estão como no código", !velhas().length, velhas());
 const mas = paginas.flatMap(partidas);
 verifica(`as ligações das ${paginas.length} páginas abrem`, !mas.length, mas);
 const comGuias = [...ler("SKILL.md").matchAll(/\]\((guias\/[^)]+)\)/g)].map((achado) => achado[1]);
+const guiasNoDisco = readdirSync(join(SKILL, "guias"))
+  .filter((nome) => nome.endsWith(".md"))
+  .map((nome) => `guias/${nome}`);
 verifica(
   "e os guias de arte estão onde o índice diz",
-  comGuias.length === 3 && comGuias.every((guia) => existsSync(join(SKILL, guia))),
-  comGuias,
+  comGuias.length >= 6 &&
+    comGuias.every((guia) => existsSync(join(SKILL, guia))) &&
+    guiasNoDisco.every((guia) => comGuias.includes(guia)),
+  { comGuias, guiasNoDisco },
 );
 const soltas = paginas.filter(
   (pagina) => pagina !== "SKILL.md" && !paginas.some((outra) => ler(outra).includes(pagina.split("/").pop())),
