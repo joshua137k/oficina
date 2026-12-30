@@ -1,10 +1,22 @@
 // SpriteAnimado2D (AnimatedSprite2D da Godot): folhas de sprites com animações por nome, fps, ciclo e sinais.
 import { P } from "./no3d.js";
-import { No2D, render2dDe } from "./no2d.js";
+import { No2D, ancoraNoMundo, render2dDe } from "./no2d.js";
 import { textura2dDe } from "./visuais2d.js";
-import { quadroEm } from "./sprite-animacoes.js";
+import { FPS_POR_OMISSAO, quadroEm } from "./sprite-animacoes.js";
 
 const LA = ["L", "A"];
+
+/**
+ * @typedef {object} OpcoesDeTocar
+ * @property {boolean} [reiniciar] Começa do princípio, mesmo que já esteja a tocar a mesma.
+ * @property {boolean} [ciclo] true repete, false toca uma vez. Sem isto vale o «repetir» da animação.
+ * @property {number} [velocidade] A multiplicar pela do nó. Negativa anda para trás, a partir do fim.
+ * @property {number} [fase] Onde começa: 0 é o princípio, 0.5 o meio.
+ * Serve para trocar de andar para correr sem perder o passo.
+ */
+
+/** Quantos segundos dura uma volta. @param {import("./sprite-animacoes.js").AnimacaoDoSprite} animacao */
+const segundosDe = ({ quadros, fps = FPS_POR_OMISSAO }) => quadros / fps;
 
 /** Sprite 2D animado por folha de quadros (colunas × linhas) e animações com nome. */
 export class SpriteAnimado2D extends No2D {
@@ -12,7 +24,8 @@ export class SpriteAnimado2D extends No2D {
   static vivoNoEditor = true;
   static sinais = ["acabou", "quadroMudou"];
   static descricao =
-    "Sprite 2D animado por folha de quadros (AnimatedSprite2D): tocar(nome), parar(), irPara(quadro) e sinais «acabou» e «quadroMudou».";
+    "Sprite 2D animado por folha de quadros (AnimatedSprite2D): tocar(nome, { ciclo, velocidade, fase }), parar(), " +
+    "irPara(quadro) e sinais «acabou» e «quadroMudou».";
   static props = {
     textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Folha", rotulo: "Folha (imagem)" }),
     normais: P.recurso(".png,.jpg,.jpeg,.webp", {
@@ -77,6 +90,12 @@ export class SpriteAnimado2D extends No2D {
     this._tempo = 0;
     this._quadroAtual = 0;
     this._terminou = false;
+    /** @type {number} A velocidade que se pediu em tocar(). A do nó multiplica-a. */
+    this._ritmo = 1;
+    /** @type {boolean | null} Repete? null: o que disser a animação. */
+    this._ciclo = null;
+    /** @type {boolean} Posto num instante por pose(): o tempo não anda sozinho. */
+    this._parado = false;
   }
 
   construir() {
@@ -91,6 +110,7 @@ export class SpriteAnimado2D extends No2D {
         forcaNormais: this.forcaNormais,
       });
     }
+    if (this._estados && this._toca) return; // com uma ArvoreDeAnimacao, manda ela
     this._quadroAtual = this.quadro;
     if (this.animacao && Object.hasOwn(this.animacoes ?? {}, this.animacao)) {
       this.tocar(this.animacao, true);
@@ -106,16 +126,73 @@ export class SpriteAnimado2D extends No2D {
     return this._toca;
   }
 
-  /** Toca uma animação da lista «animacoes». reiniciar: false mantém o tempo se já estiver a tocar a mesma. */
-  tocar(nome, reiniciar = false) {
+  /** A que toca chegou ao fim? Uma que repete nunca chega. */
+  get terminou() {
+    return this._terminou;
+  }
+
+  /** Onde vai a animação: 0 é o princípio, 1 o fim. */
+  get fase() {
+    const animacao = this.animacoes?.[this._toca];
+    if (!animacao) return 0;
+    const segundos = segundosDe(animacao);
+    return this._repete(animacao) ? (this._tempo % segundos) / segundos : Math.min(1, this._tempo / segundos);
+  }
+
+  /** @param {import("./sprite-animacoes.js").AnimacaoDoSprite} animacao */
+  _repete({ repetir = true }) {
+    return this._ciclo ?? repetir;
+  }
+
+  /**
+   * Toca uma animação da lista «animacoes». Com a mesma já a tocar, só muda a velocidade.
+   * @param {string} nome
+   * @param {boolean | OpcoesDeTocar} [opcoes] true é o mesmo que { reiniciar: true }.
+   */
+  tocar(nome, opcoes = false) {
     if (!Object.hasOwn(this.animacoes ?? {}, nome)) return this;
-    if (this._toca === nome && !reiniciar && !this._terminou) return this;
+    const pedido = opcoes && typeof opcoes === "object" ? opcoes : { reiniciar: opcoes === true };
+    const { reiniciar = false, ciclo = null, velocidade = 1, fase = 0 } = pedido;
+    const aMesma = this._toca === nome && !reiniciar && !this._terminou;
+    this._ritmo = velocidade;
+    this._ciclo = ciclo;
+    this._parado = false;
+    if (aMesma) return this;
+    const animacao = this.animacoes[nome];
+    const segundos = segundosDe(animacao);
     this._toca = nome;
-    this._tempo = 0;
     this._terminou = false;
-    const anim = this.animacoes[nome];
-    this._quadroAtual = anim.primeiro ?? 0;
+    // para trás e sem fase, começa a meio do último quadro
+    this._tempo = velocidade < 0 && !fase ? segundos - segundos / animacao.quadros / 2 : fase * segundos;
+    this._quadroAtual = this._quadroDe(animacao).quadro;
     return this;
+  }
+
+  /** Muda a velocidade da que está a tocar, sem a recomeçar. @param {number} velocidade */
+  mudarRitmo(velocidade) {
+    this._ritmo = velocidade;
+    return this;
+  }
+
+  /**
+   * Fica como uma animação o deixa num instante. É o que a linha do tempo de um Animador precisa.
+   * @param {string} nome
+   * @param {number} tempo Em segundos. Pode passar da duração.
+   * @param {{ ciclo?: boolean, velocidade?: number }} [opcoes] velocidade 0 fica parado; outra continua a partir daqui.
+   */
+  pose(nome, tempo, { ciclo, velocidade = 0 } = {}) {
+    const animacao = this.animacoes?.[nome];
+    if (!animacao) return this;
+    this.tocar(nome, { reiniciar: true, ciclo, velocidade });
+    this._tempo = Math.max(0, tempo * this.velocidade);
+    this._parado = velocidade === 0;
+    this._quadroAtual = this._quadroDe(animacao).quadro;
+    return this;
+  }
+
+  /** @param {import("./sprite-animacoes.js").AnimacaoDoSprite} animacao */
+  _quadroDe(animacao) {
+    return quadroEm({ ...animacao, repetir: this._repete(animacao) }, this._tempo);
   }
 
   parar() {
@@ -136,16 +213,23 @@ export class SpriteAnimado2D extends No2D {
   }
 
   atualizar(dt) {
-    if (!this._toca || this._terminou) return;
+    if (!this._toca || this._terminou || this._parado) return;
     const anim = this.animacoes?.[this._toca];
     if (!anim) return;
-    this._tempo += dt * Math.max(0, this.velocidade);
-    const { quadro, acabou } = quadroEm(anim, this._tempo);
+    const passo = dt * Math.max(0, this.velocidade) * this._ritmo;
+    const paraTras = passo < 0;
+    this._tempo += passo;
+    if (this._tempo < 0) {
+      const segundos = segundosDe(anim);
+      this._tempo = this._repete(anim) ? segundos + (this._tempo % segundos) : 0;
+    }
+    const { quadro, acabou } = this._quadroDe(anim);
     if (quadro !== this._quadroAtual) {
       this._quadroAtual = quadro;
       if (!this.editor) this.emitir("quadroMudou", quadro);
     }
-    if (acabou && !this._terminou) {
+    const chegou = paraTras ? !this._repete(anim) && this._tempo === 0 : acabou;
+    if (chegou && !this._terminou) {
       this._terminou = true;
       const nome = this._toca;
       if (!this.editor) this.emitir("acabou", nome);
@@ -174,7 +258,7 @@ export class SpriteAnimado2D extends No2D {
       cor: this.cor,
       alfa: this.alfa,
       espelhar: esp,
-      ancora: this.ancora,
+      ancora: ancoraNoMundo(m, this.ancora),
       camada: m.camada,
       semLuz: this.semLuz,
     });

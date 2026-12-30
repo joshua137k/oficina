@@ -25,11 +25,19 @@ const NUMERO = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 3 });
 const EUROS = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" });
 const DIA_E_HORA = new Intl.DateTimeFormat("pt-PT", { dateStyle: "short", timeStyle: "short" });
 
-/** @param {number} numero */
+/**
+ * Escreve um número como se lê em português.
+ *
+ * @param {number} numero
+ */
 export const escreverNumero = (numero) => NUMERO.format(numero);
 /** O dinheiro guarda-se em cêntimos, sem vírgulas: as contas dão sempre certas. @param {number} centimos */
 export const escreverEuros = (centimos) => EUROS.format(centimos / 100);
-/** @param {string} iso */
+/**
+ * Escreve o dia e a hora de uma data guardada em texto ISO.
+ *
+ * @param {string} iso
+ */
 export const escreverMomento = (iso) => DIA_E_HORA.format(new Date(iso));
 
 /** O texto sem acentos nem maiúsculas, para procurar. @param {string} texto */

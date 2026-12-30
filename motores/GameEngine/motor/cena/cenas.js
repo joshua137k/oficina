@@ -51,6 +51,7 @@ import { SpriteAnimado2D } from "./sprite2d-animado.js";
 import { Ambiente2D, Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
 import { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
 import { Dialogo2D } from "./dialogo2d.js";
+import { Navegacao2D } from "./navegacao2d.js";
 import {
   Area2D,
   CorpoAnimado2D,
@@ -103,6 +104,7 @@ export const TIPOS = new Map(
     Raio2D,
     Projetil2D,
     Som2D,
+    Navegacao2D,
     Gerador,
     Bocados,
     Caminho3D,
@@ -198,6 +200,7 @@ export const GRUPOS_DE_TIPOS = {
     "Raio2D",
     "Projetil2D",
     "Som2D",
+    "Navegacao2D",
   ],
   "O que se vê": [
     "Malha",
@@ -239,7 +242,7 @@ export function registarTipo(nome, Classe, grupo = "Outros") {
 }
 
 /** Os ficheiros que um conjunto de propriedades usa. */
-const usados = (Classe, dados) => {
+export const usados = (Classe, dados) => {
   const p = {};
   for (const [n, e] of Object.entries(esquemaDe(Classe))) p[n] = dados.props?.[n] ?? e.valor;
   return Classe.recursos?.(p) ?? [];
@@ -252,6 +255,10 @@ export class Biblioteca {
     this.base = base;
     this._aLer = new Map();
     this._valores = new Map();
+    /** O que o código pediu com ler(): nunca se larga (ver largar.js). */
+    this.fixos = new Set();
+    /** Quantas cenas estão a ser lidas agora: enquanto houver alguma, não se larga nada. */
+    this.aCarregar = 0;
     this.guioes = new Map();
     this.cenas = new Map();
     /** Versão do jogador: recebe os erros de ficheiros e tipos em falta, em vez de a cena não abrir. (erro, dados do nó) => {} */
@@ -272,7 +279,13 @@ export class Biblioteca {
   tem(ficheiro) {
     return this._valores.has(ficheiro);
   }
+  /** Um pedido do código: o ficheiro fica até o jogo acabar. */
   ler(ficheiro) {
+    this.fixos.add(ficheiro);
+    return this._ler(ficheiro);
+  }
+  /** Para montar uma cena ou um guião: pode largar-se quando já nada o usar. */
+  _ler(ficheiro) {
     let p = this._aLer.get(ficheiro);
     if (!p)
       this._aLer.set(
@@ -280,7 +293,7 @@ export class Biblioteca {
         (p = this.recursos.ler(this.enderecoDe(ficheiro)).then(
           async (v) => {
             if (ficheiro.endsWith(".material.json"))
-              await Promise.all(ficheirosDoMaterial(v).map((f) => this.ler(f))); // as imagens que ele usa
+              await Promise.all(ficheirosDoMaterial(v).map((f) => this._ler(f))); // as imagens que ele usa
             this._valores.set(ficheiro, v);
             return v;
           },
@@ -308,7 +321,7 @@ export class Biblioteca {
         throw new Error(`guião ${ficheiro}: falta «export default class extends Guiao»`);
       this.guioes.set(ficheiro, m.default);
       for (const f of m.default.precarregar ?? [])
-        await (f.endsWith(".cena.json") ? this.cena(f) : this.ler(f));
+        await (f.endsWith(".cena.json") ? this.cena(f) : this._ler(f));
     }
     return this.guioes.get(ficheiro);
   }
@@ -320,14 +333,23 @@ export class Biblioteca {
         `a cena ${ficheiro} contém-se a si própria: ${[...pais, ficheiro].join(" → ")}`,
       );
     if (!this.cenas.has(ficheiro)) {
-      const r = await this.recursos.pedir(this.enderecoDe(ficheiro));
-      if (!r.ok) throw new Error(`não consegui ler a cena ${ficheiro} (${r.status})`);
-      const j = await r.json();
-      if (!j?.raiz) throw new Error(`${ficheiro} não é uma cena (falta «raiz»)`);
-      await this.preparar(j.raiz, [...pais, ficheiro]);
-      this.cenas.set(ficheiro, j);
+      this.aCarregar++;
+      try {
+        await this._lerCena(ficheiro, pais);
+      } finally {
+        this.aCarregar--;
+      }
     }
     return this.cenas.get(ficheiro);
+  }
+
+  async _lerCena(ficheiro, pais) {
+    const r = await this.recursos.pedir(this.enderecoDe(ficheiro));
+    if (!r.ok) throw new Error(`não consegui ler a cena ${ficheiro} (${r.status})`);
+    const j = await r.json();
+    if (!j?.raiz) throw new Error(`${ficheiro} não é uma cena (falta «raiz»)`);
+    await this.preparar(j.raiz, [...pais, ficheiro]);
+    this.cenas.set(ficheiro, j);
   }
 
   /** Carrega o que uma descrição de nó (e os filhos) usa. */
@@ -347,7 +369,7 @@ export class Biblioteca {
       if (!C) lista.push(faz(Promise.reject(new Error(`tipo de nó desconhecido: ${dados.tipo}`))));
       else {
         for (const f of usados(C, dados))
-          lista.push(faz(f.endsWith(".cena.json") ? this.cena(f, pais) : this.ler(f)));
+          lista.push(faz(f.endsWith(".cena.json") ? this.cena(f, pais) : this._ler(f)));
         const p = C.preparar?.(dados.props); // o que o tipo precisa além de ficheiros (a interface, por exemplo)
         if (p) lista.push(faz(p));
       }
@@ -372,7 +394,7 @@ export class Biblioteca {
     const junta = juntarCena(raiz, copia);
     const Classe = TIPOS.get(junta.tipo ?? "No3D");
     for (const ficheiro of Classe ? usados(Classe, junta) : [])
-      await faz(ficheiro.endsWith(".cena.json") ? this.cena(ficheiro, pais) : this.ler(ficheiro));
+      await faz(ficheiro.endsWith(".cena.json") ? this.cena(ficheiro, pais) : this._ler(ficheiro));
     const daCena = raiz.filhos ?? [];
     const mudados = junta.filhos.filter((filho, i) => i < daCena.length && filho !== daCena[i]);
     await Promise.all(mudados.map((filho) => this.preparar(filho, pais, tolerante)));

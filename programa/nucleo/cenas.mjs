@@ -4,6 +4,7 @@ import { erroNosMateriais } from "./materiais.mjs";
 import { erroNasFormas } from "./formas.mjs";
 import { erroNoGrafo } from "../../motores/GameEngine/motor/cena/estados-validar.js";
 import { erroNasAnimacoesDoSprite } from "../../motores/GameEngine/motor/cena/sprite-animacoes.js";
+import { lerMosaicos } from "../../motores/GameEngine/motor/r2d/mosaicos.js";
 import { erroNasAnimacoes } from "../../motores/GameEngine/motor/cena/animador.js";
 import { GRUPOS_DE_TIPOS, TIPOS } from "../../motores/GameEngine/motor/cena/cenas.js";
 import "../../motores/GameEngine/motor/vida/no.js"; // regista o Habitat
@@ -198,6 +199,10 @@ export function validarProps(tipo, props, T = DO_MOTOR) {
     }
     if (["texto", "recurso", "no", "animacao"].includes(d.tipo) && typeof v !== "string")
       mau("tem de ser texto");
+    if (d.formato === "mosaicos") {
+      const [erro] = lerMosaicos(v).erros;
+      if (erro) throw new Erro(`${tipo}.${n}: ${erro}`);
+    }
   }
 }
 export function validarNo(n, onde = "", T = DO_MOTOR) {

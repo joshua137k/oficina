@@ -58,6 +58,7 @@ import {
   minhaGravacao,
   pincelMudou,
 } from "./esculpir.js";
+import { pincelDoMapaMudou, pintouMapa, teclaDePintar } from "./pintar-mapa.js";
 import { foraDoEditor } from "./fora.js";
 import { procurarEmTudo } from "./procurar.js";
 import { desfazerSubstituicao, haParaDesfazer, substituirEmTudo } from "./substituir.js";
@@ -529,6 +530,8 @@ const daVista = {
   },
   esculpiu,
   pincel: pincelMudou,
+  pintouMapa,
+  pincelDoMapa: pincelDoMapaMudou,
   isolou(ids) {
     E.isolados = ids;
     const d = doc();
@@ -1729,6 +1732,7 @@ function atalho(e, daVista = false) {
   if (e.altKey && /^Digit[1-4]$/.test(e.code) && d)
     return faz(() => verComo({ modo: MODOS[e.code.at(-1) - 1][0] }));
   if (e.altKey) return;
+  if (teclaDePintar(k)) return e.preventDefault();
   if (ui.barra3d.classList.contains("em2d") && /^([qwertgi137]|end)$/.test(k)) return; // teclas do 3D
   const m = {
     q: () => ferramenta("escolher"),

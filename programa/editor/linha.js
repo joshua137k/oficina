@@ -15,6 +15,7 @@ import {
   tenta,
 } from "./base.js";
 import { E, dizer, doc, infoDe, quando, valorDe } from "./estado.js";
+import { repeticoesDe } from "./estados-modelo.js";
 import { campoDe, escolherNo, legivel } from "./inspetor.js";
 
 const clone = (v) => structuredClone(v);
@@ -48,6 +49,8 @@ const ANIMAVEL = new Set([
   "recurso",
   "formas",
 ]);
+/** Os nós que têm animações com nome para uma pista tocar. */
+const COM_CLIPS = new Set(["Modelo", "SpriteAnimado2D"]);
 const tipoDe = (p) => p.tipo ?? "prop";
 const deDuracao = (a) => Math.max(a.duracao, ...a.pistas.flatMap((p) => p.chaves.map((k) => k.t)));
 
@@ -278,7 +281,10 @@ export function painelLinha(acoes) {
       const l = await clipsDe(p);
       if (!l.length)
         return avisar(
-          "Este modelo não tem animações." + (E.p.temMovimentos ? " Junta-lhe algumas em Movimentos." : ""),
+          eSprite(p)
+            ? "Este sprite não tem animações. Junta-lhe algumas no Inspetor."
+            : "Este modelo não tem animações." +
+                (E.p.temMovimentos ? " Junta-lhe algumas em Movimentos." : ""),
           "erro",
         );
       dados = { v: p.chaves.findLast((k) => k.t < t)?.v ?? l[0] };
@@ -305,8 +311,14 @@ export function painelLinha(acoes) {
     ver(t);
     desenhar();
   }
+  /** Uma pista de um SpriteAnimado2D, e não de um Modelo? */
+  const eSprite = (p) => {
+    const n = alvoDe(p);
+    return !!n && infoDe(n).tipo === "SpriteAnimado2D";
+  };
   const clipsDe = async (p) => {
     const n = alvoDe(p);
+    if (eSprite(p)) return Object.keys(valorDe(n, "animacoes") ?? {});
     const f = n && valorDe(n, "ficheiro");
     return f && E.vista ? E.vista.animacoes(f) : [];
   };
@@ -550,10 +562,10 @@ export function painelLinha(acoes) {
         }),
       },
       {
-        texto: "Animação de um modelo",
+        texto: "Animação de um modelo ou sprite",
         icone: "modelo",
-        dica: "Andar, acenar: as animações que vêm no ficheiro .glb",
-        fn: tenta(() => pistaDe_("clip", "De que modelo?", (n) => infoDe(n).tipo === "Modelo")),
+        dica: "Andar, acenar: as animações do ficheiro .glb, ou as da folha de um SpriteAnimado2D",
+        fn: tenta(() => pistaDe_("clip", "De que modelo ou sprite?", (n) => COM_CLIPS.has(infoDe(n).tipo))),
       },
       {
         texto: "Chamar um método",
@@ -910,16 +922,19 @@ export function painelLinha(acoes) {
           ["fade", "Mistura com a anterior", 0.2, { min: 0, passo: 0.05, unidade: "s" }],
           ["velocidade", "Velocidade", 1, { min: 0, passo: 0.05 }],
         ]) {
+          if (n === "fade" && eSprite(u.p)) continue; // as imagens de uma folha não se misturam
           const f = campoDe({ tipo: "numero", valor: om, ...e }, (v) =>
             poe({ [n]: v === om ? undefined : v }, n),
           );
           f.por(u.k[n] ?? om);
           linha(rot, f);
         }
-        const r = campoDe({ tipo: "sim", valor: true }, (v) =>
-          poe({ ciclo: v ? undefined : false }, "ciclo"),
+        // sem nada dito, um modelo repete e um sprite faz o que diz a animação dele
+        const dela = eSprite(u.p) ? repeticoesDe(alvoDe(u.p))[u.k.v] : true;
+        const r = campoDe({ tipo: "sim", valor: dela ?? true }, (v) =>
+          poe({ ciclo: v === (dela ?? true) ? undefined : v }, "ciclo"),
         );
-        r.por(u.k.ciclo ?? true);
+        r.por(u.k.ciclo ?? dela ?? true);
         linha("Repete", r);
       }
       if (tipoDe(u.p) === "chamar") {

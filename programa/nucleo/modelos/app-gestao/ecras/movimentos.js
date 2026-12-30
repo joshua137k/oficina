@@ -4,7 +4,11 @@ import { Tabela } from "../pecas/tabela.js";
 import { lerMovimentos } from "../dados.js";
 import { comSinal } from "./artigo.js";
 
-/** @param {import("../pecas/navegacao.js").Navegacao} navegacao */
+/**
+ * O ecrã com todas as entradas e saídas.
+ *
+ * @param {import("../pecas/navegacao.js").Navegacao} navegacao
+ */
 export async function desenharMovimentos(navegacao) {
   const titulo = "Movimentos";
   const tabela = new Tabela({

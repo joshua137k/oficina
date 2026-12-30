@@ -17,6 +17,7 @@ import { confirmar, criar } from "./base.js";
 
 export class Navegacao {
   /**
+   * Liga o menu e o endereço da janela aos ecrãs da app.
    * @param {{
    *   menu: HTMLElement, palco: HTMLElement, nome: string, ecras: Ecra[],
    *   aoFalhar: (erro: Error) => void
@@ -46,14 +47,22 @@ export class Navegacao {
     addEventListener("beforeunload", (evento) => this.porGuardar() && evento.preventDefault());
   }
 
-  /** @param {string} endereco */
+  /**
+   * Vai para um ecrã, mesmo que já se esteja nele.
+   *
+   * @param {string} endereco
+   */
   ir(endereco) {
     this.porGuardar = () => false;
     if (location.hash === "#/" + endereco) return void this.mudar(true).catch(this.aoFalhar);
     location.hash = "#/" + endereco;
   }
 
-  /** @param {string} endereco @returns {{ ecra: Ecra, partes: Record<string, string> } | null} */
+  /**
+   * Encontra o ecrã de um endereço e as partes que ele traz, como o número do artigo.
+   *
+   * @param {string} endereco @returns {{ ecra: Ecra, partes: Record<string, string> } | null}
+   */
   achar(endereco) {
     const pedacos = endereco.split("/").map(decodeURIComponent);
     for (const ecra of this.ecras) {
@@ -67,7 +76,12 @@ export class Navegacao {
     return null;
   }
 
-  /** @param {boolean} [forca] Desenha outra vez o mesmo ecrã. */
+  /**
+   * Desenha o ecrã do endereço atual. Antes pergunta se há algo por guardar.
+   * Se entretanto se pediu outro ecrã, deita este fora.
+   *
+   * @param {boolean} [forca] Desenha outra vez o mesmo ecrã.
+   */
   async mudar(forca = false) {
     const endereco = location.hash.replace(/^#\//, "");
     if (endereco === this.atual && !forca) return;
@@ -79,7 +93,7 @@ export class Navegacao {
     if (!achado) return this.ir(this.ecras[0].endereco);
     const pedido = ++this.pedido;
     const { titulo, elementos, porGuardar } = await achado.ecra.desenhar(achado.partes);
-    if (pedido !== this.pedido) return; // entretanto já se foi para outro
+    if (pedido !== this.pedido) return;
     this.atual = endereco;
     this.porGuardar = porGuardar ?? (() => false);
     document.title = `${titulo} | ${this.nome}`;
@@ -89,6 +103,7 @@ export class Navegacao {
     this.palco.focus({ preventScroll: true });
   }
 
+  /** Pergunta se se pode sair sem guardar. */
   deixarPerder() {
     return confirmar({
       titulo: "Sair sem guardar?",
@@ -97,7 +112,11 @@ export class Navegacao {
     });
   }
 
-  /** @param {string} endereco */
+  /**
+   * Assinala no menu o ecrã em que se está.
+   *
+   * @param {string} endereco
+   */
   marcar(endereco) {
     for (const ligacao of this.ligacoes) {
       const alvo = ligacao.getAttribute("href").slice(2);

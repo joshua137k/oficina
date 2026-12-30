@@ -10,7 +10,11 @@ import { desenharMovimentos } from "./ecras/movimentos.js";
 const NOME = "NOME_DA_APP";
 const palco = document.querySelector("#ecra");
 
-/** @param {Error} erro */
+/**
+ * Troca o ecrã por uma mensagem de erro, com um botão para voltar a tentar.
+ *
+ * @param {Error} erro
+ */
 function falhou(erro) {
   console.error(erro);
   palco.replaceChildren(

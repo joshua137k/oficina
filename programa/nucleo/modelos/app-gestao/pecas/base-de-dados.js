@@ -3,11 +3,16 @@
 const sql = globalThis.AppBridge.db("dados");
 
 /**
+ * Corre uma instrução que muda a base de dados.
  * @param {string} instrucao Nunca lhe juntes texto do utilizador: usa «?».
  * @param {any[]} [valores] Um por cada «?».
  */
 export const mudar = (instrucao, valores = []) => sql.exec(instrucao, valores);
-/** @param {string} instrucao @param {any[]} [valores] @returns {Promise<Record<string, any>[]>} */
+/**
+ * Corre uma consulta e devolve as linhas.
+ *
+ * @param {string} instrucao @param {any[]} [valores] @returns {Promise<Record<string, any>[]>}
+ */
 export const ler = (instrucao, valores = []) => sql.query(instrucao, valores);
 /** Só a primeira linha, ou null. @param {string} instrucao @param {any[]} [valores] */
 export const lerUma = async (instrucao, valores = []) => (await ler(instrucao, valores))[0] ?? null;

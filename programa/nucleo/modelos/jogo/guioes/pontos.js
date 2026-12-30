@@ -7,6 +7,7 @@ export default class Pontos extends Guiao {
   /** @type {number} Moedas que a cena tinha no início. */
   total = 0;
 
+  /** Conta as moedas da cena e escreve o marcador. */
   pronto() {
     this.total = this.grupo("moedas").length;
     this.escrever();
@@ -21,6 +22,7 @@ export default class Pontos extends Guiao {
     this.escrever();
   }
 
+  /** Escreve no ecrã quantas moedas já se apanharam. */
   escrever() {
     const acabou = this.total > 0 && this.pontos >= this.total;
     this.no.escrever(acabou ? "Apanhaste tudo!" : `Moedas: ${this.pontos}/${this.total}`);

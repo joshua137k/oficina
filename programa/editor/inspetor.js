@@ -2,6 +2,7 @@
 import { ICONE_DE_TIPO, avisar, botao, dialogo, el, extDe, icone, menuDe, nomeDe, tenta } from "./base.js";
 import { E, doc, enderecoDe, infoDe, quando } from "./estado.js";
 import { painelEsculpir } from "./esculpir.js";
+import { painelPintar } from "./pintar-mapa.js";
 import { camposDoTema } from "./tema.js";
 import {
   campoDosMateriais,
@@ -886,6 +887,7 @@ export function painelInspetor(acoes) {
     corpo.replaceChildren(
       cab,
       outros ? "" : (painelEsculpir(n, i, { linhaDe, abrirGrupo }) ?? ""),
+      outros ? "" : (painelPintar(n, i, { abrirGrupo }) ?? ""),
       ...[...grupos].map(([g, els]) => abrirGrupo(g, els)),
       camposDoMaterial(n, i, {
         linhaDe,

@@ -90,7 +90,12 @@ export class Arvore {
   desenhar(dt, alfa) {
     this.raiz._desenho(dt, alfa);
     // a cena nova já está montada: o que era só da antiga sai da placa
-    if (this._sobras && !--this._sobras) this.jogo?.render?.libertarSemUso?.();
+    if (this._sobras && !--this._sobras) this._varrer();
+  }
+
+  /** Depois de uma troca de cena: tira da placa o que era só da antiga. */
+  _varrer() {
+    this.jogo?.render?.libertarSemUso?.();
   }
 
   _limpar() {

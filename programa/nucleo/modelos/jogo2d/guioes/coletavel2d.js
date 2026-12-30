@@ -9,6 +9,7 @@ export default class Coletavel2d extends Guiao {
   /** @type {boolean} */
   apanhado = false;
 
+  /** Liga o toque: quando o jogador encosta, toca um som e o objeto desaparece. */
   pronto() {
     this.no.sinal("entrou").ligar((quem) => {
       if (this.apanhado || quem?.nome !== "Jogador") return;
@@ -18,7 +19,11 @@ export default class Coletavel2d extends Guiao {
     });
   }
 
-  /** @param {number} dt */
+  /**
+   * Roda o objeto devagar.
+   *
+   * @param {number} dt
+   */
   atualizar(dt) {
     this.no.rot = (this.no.rot + this.velocidadeGiro * dt) % 360;
   }

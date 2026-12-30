@@ -1,5 +1,11 @@
 // O AnimationPlayer do Godot: linhas do tempo que mudam propriedades de outros nós, tocam clips de modelos e chamam métodos.
 import { curvas } from "../extras/tempo.js";
+import {
+  acertarRepouso,
+  guardarRepouso,
+  juntarRepouso,
+  reporRepouso,
+} from "./animador-repouso.js";
 import { esquemaDe, NoCena, P } from "./no3d.js";
 
 /**
@@ -8,6 +14,8 @@ import { esquemaDe, NoCena, P } from "./no3d.js";
  *       { no: "../Porta", prop: "pos", chaves: [{ t: 0, v: [0, 0, 0], c: "suave" }, { t: 1.2, v: [0, 3, 0] }] },
  *       { no: "../Boneco", tipo: "clip", chaves: [{ t: 0.4, v: "acenar", fade: 0.2, velocidade: 1, ciclo: true }] },
  *       { no: "../Som", tipo: "chamar", chaves: [{ t: 0.1, metodo: "tocar", dados: [] }] } ] } }
+ * Um «clip» toca uma animação de um Modelo ou de um SpriteAnimado2D.
+ * Sem «ciclo», o Modelo repete e o sprite faz o que diz a animação dele.
  * O caminho «no» é a partir do Animador. «c» é a curva dessa chave até à seguinte (por omissão, linear).
  * prop pode ser "guiao:nome", para uma propriedade do guião desse nó.
  */
@@ -213,11 +221,18 @@ export function erroNasAnimacoes(v) {
 }
 
 const FICHEIRO = /^[^\s:]+\.(glb|gltf|png|jpe?g|webp|hdr|mp3|ogg|wav|m4a|glsl)$/i;
+/** Como uma animação acaba, com o «ciclo» de quem a toca: true repete, false toca uma vez, sem nada vale o dela. */
+function cicloPedido(ciclo, dela = "nao") {
+  if (ciclo === undefined || ciclo === null) return dela;
+  if (!ciclo) return "nao";
+  return dela === "nao" ? "repete" : dela;
+}
 const chaveDe = (p) => `${p.no}|${p.tipo ?? "prop"}|${p.prop ?? ""}`;
 
 export class Animador extends NoCena {
   static descricao =
-    "Linha do tempo: muda propriedades de outros nós com chaves e curvas, toca clips de modelos e chama métodos num instante.";
+    "Linha do tempo: muda propriedades de outros nós com chaves e curvas, " +
+    "toca animações de modelos e de sprites, e chama métodos num instante.";
   static props = {
     animacoes: { tipo: "animacoes", valor: {}, grupo: "Animador", rotulo: "Animações" },
     inicial: P.animacao({
@@ -269,6 +284,10 @@ export class Animador extends NoCena {
     this._camadas = [];
     this._fila = [];
     this._modo = "imagem";
+    /** Um objeto novo de cada vez que o nó se monta: a ArvoreDeAnimacao sabe por ele que tem de recomeçar. */
+    this._montagem = {};
+    /** @type {Map<string, import("./animador-repouso.js").EmRepouso>} Só uma ArvoreDeAnimacao o enche. */
+    this._repouso ??= new Map();
     /** Pára no instante em que está. */
     this.pausado = false;
     if (this.editor) return;
@@ -308,8 +327,19 @@ export class Animador extends NoCena {
   /**
    * animador.tocar("abrir", { fade: 0.3, velocidade: 2, desde: 0.5 }). Com a mesma animação a tocar, só muda a velocidade;
    * reiniciar: true começa do princípio. Velocidade negativa começa no fim. await animador.sinal("acabou").esperar() espera pelo fim.
+   * ciclo: true repete e false toca uma vez, diga a animação o que disser. repouso: ver guardarRepouso().
    */
-  tocar(nome, { fade = this.mistura, velocidade = 1, desde = null, reiniciar = false } = {}) {
+  tocar(
+    nome,
+    {
+      fade = this.mistura,
+      velocidade = 1,
+      desde = null,
+      reiniciar = false,
+      ciclo = null,
+      repouso = false,
+    } = {},
+  ) {
     const a = this._ter(nome);
     const c = this._camadas.at(-1);
     this.pausado = false;
@@ -323,10 +353,44 @@ export class Animador extends NoCena {
       partes: [{ nome, a, peso: 1 }],
       velocidade,
       fade,
+      cicloPedido: ciclo,
+      repouso,
       fase: desde ?? (velocidade * this.velocidade < 0 ? a.duracao : 0),
     });
     if (desde) this._camadas.at(-1).saltou = true; // os clips que já deviam ir a meio
     this.emitir("comecou", nome);
+    return this;
+  }
+  /** Muda a velocidade da que está a tocar, sem a recomeçar. @param {number} velocidade */
+  mudarRitmo(velocidade) {
+    const c = this._camadas.at(-1);
+    if (c) c.velocidade = velocidade;
+    return this;
+  }
+  /**
+   * Guarda como estão agora as propriedades que estas animações mudam.
+   * Uma animação tocada com «repouso: true» devolve ao sítio as que ela própria não muda.
+   * A ArvoreDeAnimacao faz as duas coisas sozinha.
+   * @param {string[]} [nomes]
+   */
+  guardarRepouso(nomes = this.nomes) {
+    guardarRepouso(this, nomes);
+    return this;
+  }
+  /** Pára, volta a pôr o que guardarRepouso() guardou, e esquece-o. */
+  reporRepouso() {
+    this.parar();
+    reporRepouso(this);
+    return this;
+  }
+  /**
+   * Outro valor de repouso para uma propriedade já guardada.
+   * @param {object} no
+   * @param {string} prop
+   * @param {unknown} valor
+   */
+  acertarRepouso(no, prop, valor) {
+    acertarRepouso(this, no, prop, valor);
     return this;
   }
   /** Toca esta quando a atual acabar (uma animação em ciclo acaba no fim da volta). */
@@ -355,15 +419,25 @@ export class Animador extends NoCena {
   /**
    * Mistura animações por pesos, como o BlendSpace1D do Godot: animador.misturar({ devagar: 0.3, depressa: 0.7 }).
    * Chama-a quando os pesos mudam (até a cada passo). As voltas ficam certas umas com as outras, mesmo com durações diferentes.
+   * reiniciar: true começa outra mistura, a passar da que lá estava. ciclo e repouso: como em tocar().
    */
-  misturar(pesos, { velocidade = 1, fade = this.mistura } = {}) {
+  misturar(
+    pesos,
+    {
+      velocidade = 1,
+      fade = this.mistura,
+      reiniciar = false,
+      ciclo = null,
+      repouso = false,
+    } = {},
+  ) {
     const nomes = Object.keys(pesos).filter((n) => pesos[n] > 0);
     if (!nomes.length) throw new Error("misturar: dá pelo menos um peso maior que 0");
     const soma = nomes.reduce((t, n) => t + pesos[n], 0);
     const partes = nomes.map((n) => ({ nome: n, a: this._ter(n), peso: pesos[n] / soma }));
     const c = this._camadas.at(-1);
     this.pausado = false;
-    if (c?.mistura) {
+    if (c?.mistura && !reiniciar) {
       const era = c.duracao;
       const iguais =
         c.partes.length === partes.length && partes.every((p, i) => p.nome === c.partes[i].nome);
@@ -375,7 +449,15 @@ export class Animador extends NoCena {
       return this;
     }
     this._fila = [];
-    this._por({ mistura: true, partes, velocidade, fade, fase: 0 });
+    this._por({
+      mistura: true,
+      partes,
+      velocidade,
+      fade,
+      cicloPedido: ciclo,
+      repouso,
+      fase: 0,
+    });
     return this;
   }
 
@@ -391,7 +473,7 @@ export class Animador extends NoCena {
   _medir(c) {
     const maior = c.partes.reduce((m, p) => (p.peso > m.peso ? p : m));
     c.duracao = c.partes.reduce((t, p) => t + p.peso * p.a.duracao, 0);
-    c.ciclo = maior.a.ciclo ?? "nao";
+    c.ciclo = cicloPedido(c.cicloPedido, maior.a.ciclo);
     c.maior = maior;
     c.nome = maior.nome;
   }
@@ -416,6 +498,7 @@ export class Animador extends NoCena {
           m.get(k).fontes.push([i, x]);
         }
     });
+    if (c.repouso) juntarRepouso(m, this._repouso, c.partes.length);
     return (c.pistas = [...m.values()]);
   }
   /** O nó de um caminho. Se nunca existiu, avisa uma vez. Se já foi libertado, não diz nada. */
@@ -558,9 +641,10 @@ export class Animador extends NoCena {
     for (const [k, p] of l) {
       const n = this._alvo(p.no);
       if (!n?.arvore) continue;
+      if (p.tipo === "chamar" && this.editor) continue; // a experimentar estados não se corre o código do jogo
       if (p.tipo === "clip")
         n.tocar?.(k.v, {
-          ciclo: k.ciclo ?? true,
+          ciclo: k.ciclo,
           velocidade: Math.abs(this.velocidade * c.velocidade) * (k.velocidade ?? 1),
           fade: k.fade ?? 0.2,
           reiniciar: true,
@@ -627,19 +711,27 @@ export function porProp(n, prop, v) {
   if (Array.isArray(v) ? Array.isArray(era) && v.every((x, i) => x === era[i]) : v === era) return;
   n.definir(prop, v);
 }
-/** Põe um modelo como um clip o deixa no instante t da linha do tempo, já com a mistura com o clip anterior. false: ainda não começou nenhum. */
+/** Quem sabe pôr-se numa pose: o modelo desenhado de um Modelo, ou o próprio SpriteAnimado2D. */
+const quemPosa = (n) => n?.modelo ?? (typeof n?.pose === "function" ? n : null);
+/**
+ * Põe um Modelo ou um SpriteAnimado2D como um clip o deixa no instante t da linha do tempo.
+ * Num Modelo já conta a mistura com o clip anterior.
+ * false: ainda não começou nenhum.
+ */
 function posarClip(n, pista, t, velocidade = 0) {
-  if (!n?.modelo) return false;
+  const quem = quemPosa(n);
+  if (!quem) return false;
+  const nomes = Array.isArray(n.animacoes) ? n.animacoes : Object.keys(n.animacoes ?? {});
   const i = chaveEm(pista.chaves, t);
   if (i < 0) return false;
   const k = pista.chaves[i];
   const z = pista.chaves[i - 1];
-  const ha = (x) => x && n.animacoes.includes(x.v);
+  const ha = (x) => x && nomes.includes(x.v);
   const em = (x) => (t - x.t) * (x.velocidade ?? 1);
   const fade = k.fade ?? 0.2;
   if (!ha(k)) return false;
-  n.modelo.pose(k.v, em(k), {
-    ciclo: k.ciclo ?? true,
+  quem.pose(k.v, em(k), {
+    ciclo: k.ciclo,
     velocidade: velocidade * (k.velocidade ?? 1),
     de: ha(z) ? { nome: z.v, tempo: em(z), ciclo: z.ciclo ?? true } : null,
     k: fade > 0 ? Math.min(1, (t - k.t) / fade) : 1,

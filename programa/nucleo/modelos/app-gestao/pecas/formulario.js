@@ -15,7 +15,11 @@ const TECLADO = { numero: "decimal", euros: "decimal", inteiro: "numeric", email
 
 /** Um erro que pertence a um campo. O formulário mostra-o ao lado dele. */
 export class ErroDeCampo extends Error {
-  /** @param {string} campo @param {string} mensagem */
+  /**
+   * Um erro que se mostra junto de um campo do formulário.
+   *
+   * @param {string} campo @param {string} mensagem
+   */
   constructor(campo, mensagem) {
     super(mensagem);
     /** @type {string} */
@@ -25,6 +29,7 @@ export class ErroDeCampo extends Error {
 
 export class Formulario {
   /**
+   * Monta o formulário a partir da lista de campos.
    * @param {{
    *   campos: Campo[], valores?: Record<string, any>, botao: string,
    *   aoGuardar: (valores: Record<string, any>) => Promise<void>, outros?: HTMLElement[]
@@ -53,7 +58,11 @@ export class Formulario {
     this.inicio = this.textos();
   }
 
-  /** @param {Campo} campo @param {any} valor */
+  /**
+   * Faz um campo com o rótulo, a ajuda e o sítio do erro.
+   *
+   * @param {Campo} campo @param {any} valor
+   */
   campo(campo, valor) {
     const id = "campo-" + campo.nome;
     const texto = textoDoValor(valor, campo.aceita);
@@ -70,7 +79,11 @@ export class Formulario {
     return criar(campo.largo ? "div.campo.largo" : "div.campo", {}, rotulo, entrada, ajuda, erro);
   }
 
-  /** @param {Campo} campo @param {string} id @param {string} texto */
+  /**
+   * Faz a caixa de escrever, a área de texto ou a escolha que o campo pede.
+   *
+   * @param {Campo} campo @param {string} id @param {string} texto
+   */
   entrada(campo, id, texto) {
     const { nome, opcoes, linhas, aceita, sugestoes } = campo;
     if (opcoes) {
@@ -91,6 +104,7 @@ export class Formulario {
     return entrada;
   }
 
+  /** Junta o que está escrito em todos os campos, para saber se algo mudou. */
   textos() {
     return JSON.stringify([...this.partes.values()].map(({ entrada }) => entrada.value));
   }
@@ -100,7 +114,11 @@ export class Formulario {
     return this.textos() !== this.inicio;
   }
 
-  /** @param {string} nome @param {string} mensagem */
+  /**
+   * Mostra ou apaga o erro de um campo.
+   *
+   * @param {string} nome @param {string} mensagem
+   */
   mostrarErro(nome, mensagem) {
     const { entrada, erro } = this.partes.get(nome);
     erro.textContent = mensagem;
@@ -108,14 +126,22 @@ export class Formulario {
     entrada.setAttribute("aria-invalid", String(!!mensagem));
   }
 
-  /** @param {Campo} campo @returns {boolean} */
+  /**
+   * Confere o que está escrito num campo. Devolve se está bem.
+   *
+   * @param {Campo} campo @returns {boolean}
+   */
   conferir(campo) {
     const mensagem = erroNoTexto(this.partes.get(campo.nome).entrada.value, campo);
     this.mostrarErro(campo.nome, mensagem);
     return !mensagem;
   }
 
-  /** @returns {Record<string, any>} */
+  /**
+   * Os valores de todos os campos, já no tipo que cada um aceita.
+   *
+   * @returns {Record<string, any>}
+   */
   valores() {
     const pares = this.campos.map(({ nome, aceita = "texto" }) => [
       nome,
@@ -124,7 +150,11 @@ export class Formulario {
     return Object.fromEntries(pares);
   }
 
-  /** @param {SubmitEvent} evento */
+  /**
+   * Confere tudo e guarda. Se houver erros, leva o cursor ao primeiro.
+   *
+   * @param {SubmitEvent} evento
+   */
   async enviar(evento) {
     evento.preventDefault();
     if (this.guardar.disabled) return;
@@ -147,7 +177,11 @@ export class Formulario {
     }
   }
 
-  /** @param {Error} erro */
+  /**
+   * Mostra porque é que não ficou guardado.
+   *
+   * @param {Error} erro
+   */
   falhou(erro) {
     if (erro instanceof ErroDeCampo) {
       this.mostrarErro(erro.campo, erro.message);

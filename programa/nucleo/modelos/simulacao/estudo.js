@@ -24,7 +24,10 @@ export default {
       malha: true,
     },
   },
-  // yield devolve a parte feita (0 a 1): é o que deixa ver o avanço e parar a meio
+  /**
+   * Calcula a temperatura ao longo do tempo pelo método do ponto médio (erro de ordem 2) e compara com
+   * a solução exata. Cada «yield» diz a parte já feita, de 0 a 1: deixa ver o avanço e parar a meio.
+   */
   *calcular(p, s) {
     const curva = s.serie("Calculado", { x: "tempo (min)", y: "temperatura (°C)" });
     const certa = s.serie("Solução exata", { x: "tempo (min)", y: "temperatura (°C)" });
@@ -42,7 +45,7 @@ export default {
       if (i === n) break;
       const antes = T;
       const k = (v) => -(v - p.sala) / p.tau;
-      T += dt * k(T + (dt / 2) * k(T)); // ponto médio: erro de ordem 2
+      T += dt * k(T + (dt / 2) * k(T));
       const alvo = (p.inicio + p.sala) / 2;
       if (Number.isNaN(meia) && (antes - alvo) * (T - alvo) <= 0)
         meia = t + (dt * (antes - alvo)) / (antes - T);

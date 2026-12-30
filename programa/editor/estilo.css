@@ -390,6 +390,30 @@ dialog textarea.campo { height: auto; }
 .tinta.sem { background: repeating-conic-gradient(var(--linha) 0 25%, var(--campo) 0 50%) 0 0 / 10px 10px; }
 .tinta[aria-pressed="true"], .tintas input.sim { outline: 2px solid var(--acao); outline-offset: 1px; }
 .tinta:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+.paleta { display: flex; flex-wrap: wrap; gap: 6px; }
+.mosaico { position: relative; width: 44px; height: 44px; padding: 3px; border: 1px solid var(--linha-forte); border-radius: 5px; background: var(--campo); cursor: pointer; }
+.mosaico:hover { border-color: var(--fraco); }
+.mosaico .amostra { display: block; width: 100%; height: 100%; border-radius: 2px; background-repeat: no-repeat; }
+.mosaico.so-marca { border-style: dashed; }
+.letra-do-mosaico { position: absolute; right: 2px; bottom: 2px; min-width: 15px; padding: 0 3px; border-radius: 3px; background: var(--campo); font: 600 11px/14px var(--mono); text-align: center; }
+.mosaico.so-marca .letra-do-mosaico { inset: 0; display: grid; place-content: center; background: none; font-size: 17px; }
+.mosaico[aria-pressed="true"] { outline: 2px solid var(--acao); outline-offset: 1px; }
+.mosaico[aria-pressed="true"] .letra-do-mosaico { color: var(--acao); }
+.mosaico:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+.opcoes-do-mosaico { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.opcoes-do-mosaico label { display: inline-flex; align-items: center; gap: 6px; }
+.outra-letra { display: flex; align-items: center; gap: 8px; color: var(--fraco); }
+.campo.uma-letra { width: 34px; text-align: center; font-family: var(--mono); }
+.tileset { max-height: 340px; overflow: auto; }
+.tileset:empty { display: none; }
+.folha-de-mosaicos { position: relative; cursor: pointer; background: repeating-conic-gradient(var(--painel-2) 0 25%, var(--campo) 0 50%) 0 0 / 16px 16px; }
+.folha-de-mosaicos img { display: block; width: 100%; height: auto; user-select: none; }
+.folha-de-mosaicos:focus-visible { outline: 2px solid var(--texto); outline-offset: -2px; }
+.pixelado img, .pixelado .amostra { image-rendering: pixelated; }
+.folha-de-mosaicos .riscos { position: absolute; inset: 0; pointer-events: none; opacity: .55; background-image: linear-gradient(to right, var(--fundo) 1px, transparent 1px), linear-gradient(to bottom, var(--fundo) 1px, transparent 1px); }
+.folha-de-mosaicos .moldura { position: absolute; pointer-events: none; border: 2px solid var(--acao); }
+.folha-de-mosaicos .moldura.mira { border: 2px dashed var(--texto); }
+.fraco.com-erro { color: var(--erro); }
 
 /* completar código */
 .completar, .explica { position: fixed; z-index: 55; background: var(--painel-2); border: 1px solid var(--linha-forte); border-radius: 6px; }

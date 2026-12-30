@@ -27,6 +27,7 @@ const VERSOES = [
   ],
 ];
 
+/** Cria ou atualiza as tabelas da base de dados até à versão mais recente. */
 export const prepararDados = () => atualizarTabelas(VERSOES);
 
 /**
@@ -45,13 +46,26 @@ const ARTIGOS = `
     coalesce((SELECT sum(m.quantos) FROM movimentos m WHERE m.artigo = a.id), 0) AS stock
   FROM artigos a WHERE a.arquivado = 0`;
 
-/** @returns {Promise<Artigo[]>} */
+/**
+ * Lê todos os artigos que não estão arquivados.
+ *
+ * @returns {Promise<Artigo[]>}
+ */
 export const lerArtigos = () => ler(ARTIGOS);
-/** @param {number} id @returns {Promise<Artigo | null>} */
+/**
+ * Lê um artigo pelo número. Devolve null se não houver.
+ *
+ * @param {number} id @returns {Promise<Artigo | null>}
+ */
 export const lerArtigo = (id) => lerUma(ARTIGOS + " AND a.id = ?", [id]);
-/** @param {Artigo} artigo */
+/**
+ * Diz se o artigo já chegou à quantidade mínima.
+ *
+ * @param {Artigo} artigo
+ */
 export const estaAAcabar = (artigo) => artigo.stock <= artigo.minimo;
 
+/** Lê as categorias usadas nos artigos, sem repetir, por ordem. */
 export async function lerCategorias() {
   const linhas = await ler(
     "SELECT DISTINCT categoria FROM artigos WHERE categoria <> '' AND arquivado = 0 ORDER BY categoria",
@@ -113,18 +127,31 @@ const MOVIMENTOS = `
   SELECT m.id, m.artigo, a.nome, m.quantos, m.nota, m.momento
   FROM movimentos m JOIN artigos a ON a.id = m.artigo`;
 
+/** Lê todos os movimentos, do mais recente para o mais antigo. */
 export const lerMovimentos = () => ler(MOVIMENTOS + " ORDER BY m.id DESC");
-/** @param {number} id */
+/**
+ * Lê os movimentos de um artigo, do mais recente para o mais antigo.
+ *
+ * @param {number} id
+ */
 export const lerMovimentosDoArtigo = (id) =>
   ler(MOVIMENTOS + " WHERE m.artigo = ? ORDER BY m.id DESC", [id]);
 
-/** @param {string} nome @param {string} seNao */
+/**
+ * Lê uma definição da app. Sem ela, devolve o valor dado.
+ *
+ * @param {string} nome @param {string} seNao
+ */
 export async function lerDefinicao(nome, seNao) {
   const linha = await lerUma("SELECT valor FROM definicoes WHERE nome = ?", [nome]);
   return linha?.valor ?? seNao;
 }
 
-/** @param {string} nome @param {string} valor */
+/**
+ * Grava uma definição da app, por cima da que houver.
+ *
+ * @param {string} nome @param {string} valor
+ */
 export const guardarDefinicao = (nome, valor) =>
   mudar("INSERT OR REPLACE INTO definicoes (nome, valor) VALUES (?, ?)", [nome, valor]);
 

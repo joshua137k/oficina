@@ -16,7 +16,7 @@ import {
   camposDoEstado,
   camposDosValores,
 } from "./estados-lado.js";
-import { modeloDaArvore, passoDoPersonagem } from "./estados-modelo.js";
+import { NOME_DO_ALVO, alvoDaArvore, passoDoPersonagem, repeticoesDe } from "./estados-modelo.js";
 import { quadroDosEstados } from "./estados-quadro.js";
 import { E, doc, infoDe, quando, valorDe } from "./estado.js";
 
@@ -34,10 +34,14 @@ export function painelEstados() {
     qualCamada: 0,
     /** @type {import("./estados-quadro.js").Escolha} */
     escolha: null,
-    /** @type {string} O .glb de onde vêm as animações e os ossos. */
-    ficheiro: "",
+    /** @type {string | null} De onde vêm as animações: o .glb, ou a lista que está na cena. null: por ler. */
+    fonte: null,
+    /** @type {"Modelo" | "SpriteAnimado2D" | "Animador" | null} O que a árvore anima. */
+    alvo: null,
     /** @type {string[]} */
     animacoes: [],
+    /** @type {Record<string, boolean>} As que já dizem se repetem: as de um sprite e as de um Animador. */
+    repetem: {},
     /** @type {string[]} */
     ossos: [],
     /** @type {Record<string, string>} */
@@ -115,6 +119,8 @@ export function painelEstados() {
       E.vista?.irNaProva(escolha.nome, camadaDe().nome);
     desenhar();
   }
+  /** Um estado que toca uma animação. Se ela não repete, o estado di-lo: só assim pode ter passagens no fim. */
+  const estadoCom = (anim) => ({ anim, ...(painel.repetem[anim] === false && { ciclo: false }) });
   /** @param {string} de @param {string} para */
   function ligar(de, para) {
     const quantas = camadaDe().passagens?.length ?? 0;
@@ -185,7 +191,7 @@ export function painelEstados() {
     const { animacoes, qualCamada } = painel;
     const usadas = new Set(Object.values(camadaDe().estados).map(({ anim }) => anim));
     const anim = animacoes.find((nome) => !usadas.has(nome)) ?? animacoes[0] ?? "";
-    const comum = qualCamada > 0 ? { anim, ciclo: false } : { anim };
+    const comum = qualCamada > 0 ? { anim, ciclo: false } : estadoCom(anim);
     mudar("Estado novo", (_, camada) => {
       painel.escolha = { tipo: "estado", nome: juntarEstado(camada, comum, anim || "estado") };
     });
@@ -214,8 +220,11 @@ export function painelEstados() {
       {
         texto: "Camada nova",
         icone: "mais",
-        dica: "Outra animação por cima, só em alguns ossos: correr e atacar ao mesmo tempo",
-        desligado: !painel.ossos.length,
+        dica:
+          painel.alvo === "Modelo"
+            ? "Outra animação por cima, só em alguns ossos: correr e atacar ao mesmo tempo"
+            : "Só num Modelo com ossos. Aqui, usa outra árvore com outro Animador",
+        desligado: painel.alvo !== "Modelo" || !painel.ossos.length,
         fn: () => {
           mudar("Camada nova", (grafo) => {
             painel.qualCamada = juntarCamada(grafo, [painel.ossos[0]]);
@@ -242,7 +251,7 @@ export function painelEstados() {
   // ---------- experimentar ----------
   const provar = tenta(async () => {
     if (painel.aProvar) return pararDeProvar();
-    if (!E.vista) throw new Error("a vista 3D não está aberta");
+    if (!E.vista) throw new Error("a vista da cena não está aberta");
     await E.vista.provarEstados(painel.id);
     painel.aProvar = true;
     painel.valores = { noChao: true };
@@ -306,21 +315,31 @@ export function painelEstados() {
   const pronto = tenta(async () => {
     const no = noDe();
     const grafo = await E.vista?.grafoPronto(painel.animacoes, passoDoPersonagem(doc(), no));
-    if (!grafo) throw new Error("não consegui ler as animações do modelo");
-    if (noDe() === no) porGrafo("Estados do modelo", grafo);
+    const nome = NOME_DO_ALVO[painel.alvo];
+    if (!grafo) throw new Error(`não consegui ler as animações do ${nome}`);
+    if (noDe() === no) porGrafo(`Estados do ${nome}`, grafo);
   });
+  /** O que falta para haver o que animar. */
+  function semAnimacoes() {
+    if (painel.alvo) return `O ${NOME_DO_ALVO[painel.alvo]} que esta árvore anima ainda não tem animações.`;
+    return (
+      "Não encontrei o que animar. Põe esta árvore dentro de um Modelo, de um SpriteAnimado2D ou de um nó " +
+      "com um Animador, ou escolhe o alvo no Inspetor."
+    );
+  }
   function desenharVazio() {
     const quantas = painel.animacoes.length;
+    const nome = NOME_DO_ALVO[painel.alvo] ?? "modelo";
     vazio.replaceChildren(
       el(
         "p",
         quantas
-          ? `Ainda não tem estados. O modelo traz ${quantas === 1 ? "1 animação" : `${quantas} animações`}.`
-          : "Não encontrei um modelo com animações. Põe esta árvore dentro de um Modelo, ou escolhe um no Inspetor.",
+          ? `Ainda não tem estados. O ${nome} traz ${quantas === 1 ? "1 animação" : `${quantas} animações`}.`
+          : semAnimacoes(),
       ),
       el(
         "div.valor",
-        botao("Fazer a partir do modelo", pronto, {
+        botao(`Fazer a partir do ${nome}`, pronto, {
           icone: "estados",
           classe: "forte",
           desligado: !quantas,
@@ -328,7 +347,7 @@ export function painelEstados() {
         }),
         botao(
           "Começar do zero",
-          () => porGrafo("Primeiro estado", grafoNovo(painel.animacoes[0])),
+          () => porGrafo("Primeiro estado", grafoNovo(estadoCom(painel.animacoes[0] ?? ""))),
           { classe: "cheio" },
         ),
       ),
@@ -396,16 +415,21 @@ export function painelEstados() {
     conferir();
   }
 
-  /** As animações e os ossos do modelo. Só se leem quando o ficheiro muda. */
-  const lerModelo = tenta(async () => {
+  /** As animações do alvo, e os ossos se for um Modelo. Só se leem quando mudam. */
+  const lerAlvo = tenta(async () => {
     const no = noDe();
-    const modelo = no && modeloDaArvore(doc(), no);
-    const ficheiro = (modelo && valorDe(modelo, "ficheiro")) || "";
-    if (!E.vista || ficheiro === painel.ficheiro) return;
-    painel.ficheiro = ficheiro;
+    const alvo = no && alvoDaArvore(doc(), no);
+    const tipo = alvo ? infoDe(alvo).tipo : null;
+    const ficheiro = tipo === "Modelo" ? valorDe(alvo, "ficheiro") || "" : "";
+    const repetem = alvo && tipo !== "Modelo" ? repeticoesDe(alvo) : {};
+    const fonte = JSON.stringify([tipo, ficheiro, repetem]);
+    if (!E.vista || fonte === painel.fonte) return;
+    painel.fonte = fonte;
     const lidos = ficheiro ? await E.vista.animacoesEOssos(ficheiro) : null;
-    if (painel.ficheiro !== ficheiro) return;
-    painel.animacoes = lidos?.animacoes ?? [];
+    if (painel.fonte !== fonte) return;
+    painel.alvo = tipo;
+    painel.repetem = repetem;
+    painel.animacoes = lidos?.animacoes ?? Object.keys(repetem);
     painel.ossos = lidos?.ossos ?? [];
     painel.doPersonagem = await E.vista.valoresDoPersonagem();
     if (painel.id !== null) desenhar();
@@ -419,12 +443,12 @@ export function painelEstados() {
     E.poses?.fechar();
     if (painel.id !== id) {
       pararDeProvar();
-      Object.assign(painel, { id, qualCamada: 0, escolha: null, ficheiro: "" });
+      Object.assign(painel, { id, qualCamada: 0, escolha: null, fonte: null });
     }
     caixa.hidden = puxa.hidden = false;
     porAltura();
     desenhar();
-    lerModelo();
+    lerAlvo();
   }
   function fechar() {
     if (painel.id === null) return;
@@ -453,7 +477,7 @@ export function painelEstados() {
     quando(sinal, () => {
       if (painel.id === null) return;
       desenhar();
-      lerModelo();
+      lerAlvo();
     });
 
   caixa.addEventListener("keydown", (evento) => {

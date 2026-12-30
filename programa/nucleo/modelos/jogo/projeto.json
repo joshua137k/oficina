@@ -3,6 +3,7 @@
   "fisica": "jogo",
   "gravidade": [0, -20, 0],
   "resolucao": 1.5,
+  "largarRecursos": true,
   "toque": { "alavanca": true, "botoes": [{ "nome": "saltar", "icone": "saltar" }] },
   "entradas": { "correr": ["ShiftLeft", "pad10"] }
 }

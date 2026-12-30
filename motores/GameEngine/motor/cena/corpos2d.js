@@ -1,5 +1,6 @@
 // Nós de física 2D: CorpoFixo2D, CorpoDinamico2D, CorpoAnimado2D, Personagem2D, Inimigo2D, Area2D, Junta2D e MaoDoRato2D.
 import { GRAUS } from "../core/mat.js";
+import { Seguidor2D } from "../extras/navegacao2d.js";
 import { P } from "./no3d.js";
 import { No2D, render2dDe } from "./no2d.js";
 
@@ -322,6 +323,14 @@ export class Personagem2D extends CorpoBase2D {
     this._bufferSalto = 0;
     this._saltosFeitos = 0;
     this._estavaNoChao = false;
+    /** Está numa escada? Quem o sabe é o guião: põe aqui true e a ArvoreDeAnimacao fica com «trepa». */
+    this.aTrepar = false;
+    /** @type {[number, number]} O que se pediu a mover() neste passo, em metros. */
+    this._pedido = [0, 0];
+    /** @type {[number, number]} O mesmo, em metros por segundo. */
+    this._velocidadePedida = [0, 0];
+    /** @type {number} Há quantos segundos não toca no chão. */
+    this._semChao = 0;
   }
 
   _opcoesDoCorpo(m) {
@@ -342,6 +351,8 @@ export class Personagem2D extends CorpoBase2D {
 
   /** Desloca o personagem respeitando paredes e chão. Atualiza noChao. */
   mover(dx, dy) {
+    this._pedido[0] += dx;
+    this._pedido[1] += dy;
     if (!this.corpo) {
       this.pos[0] += dx;
       this.pos[1] += dy;
@@ -358,7 +369,46 @@ export class Personagem2D extends CorpoBase2D {
       this.corpo.teleportar(m.x, m.y, m.rot);
       this._dito = [m.x, m.y, m.rot];
     }
-    if (!this.controlado || !this.jogo?.input) return;
+    if (this.controlado && this.jogo?.input) this._controlar(dt);
+    this._medirPasso(dt);
+  }
+
+  /** @param {number} dt */
+  _medirPasso(dt) {
+    if (!(dt > 0)) return;
+    this._velocidadePedida[0] = this._pedido[0] / dt;
+    this._velocidadePedida[1] = this._pedido[1] / dt;
+    this._pedido.fill(0);
+    this._semChao = this.noChao ? 0 : this._semChao + dt;
+  }
+
+  /**
+   * O que uma ArvoreDeAnimacao fica a saber.
+   * A velocidade é a que se pede em mover(), seja pelo controlo pronto ou pelo guião.
+   * Plataformas: «frente» é para onde está virado (direcao), «lado» é o eixo X (positivo: direita)
+   * e «sobe» é o eixo Y.
+   * Vista de cima: «frente» é o eixo Y (positivo: para cima no ecrã), «lado» é o eixo X
+   * e está sempre no chão.
+   * @returns {Record<string, number | boolean>}
+   */
+  valoresDaAnimacao() {
+    const [x, y] = this._velocidadePedida;
+    const trepa = !!this.aTrepar;
+    if (this.vistaDeCima) {
+      return { velocidade: Math.hypot(x, y), frente: y, lado: x, sobe: 0, noChao: true, trepa };
+    }
+    return {
+      velocidade: Math.abs(x),
+      frente: x * this.direcao,
+      lado: x,
+      sobe: this._semChao > 0 ? y : 0,
+      noChao: !(this._semChao > 0.1),
+      trepa,
+    };
+  }
+
+  /** Anda com as teclas e salta. @param {number} dt */
+  _controlar(dt) {
     const ex = this.jogo.input.eixo("x");
     const ey = this.jogo.input.eixo("y");
     if (Math.abs(ex) > 0.05) this.direcao = ex > 0 ? 1 : -1;
@@ -454,12 +504,14 @@ export class Area2D extends CorpoBase2D {
 /**
  * Inimigo 2D pronto a usar: faz patrulha, vira em paredes ou beiras, deteta e persegue o jogador,
  * ataca e tem vida + ferir(dano) com sinais «viu», «perdeu», «atacou», «ferido» e «morreu».
+ * Em vista de cima, com um nó Navegacao2D na cena, contorna paredes e volta ao posto.
  */
 export class Inimigo2D extends CorpoBase2D {
   static marca = "inimigo";
   static sinais = ["entrou", "saiu", "viu", "perdeu", "atacou", "ferido", "morreu"];
   static descricao =
-    "Inimigo 2D pronto a usar: patrulha, evita beiras, deteta e persegue o jogador, ataca e reage a ferir(dano).";
+    "Inimigo 2D pronto a usar: patrulha, evita beiras, deteta e persegue o jogador, ataca e reage a ferir(dano). " +
+    "Em vista de cima, com um nó Navegacao2D na cena, contorna paredes.";
   static props = {
     forma: P.opcao("caixa", ["caixa", "capsula", "bola"], { grupo: "Física", rotulo: "Forma" }),
     tamanho: P.vetor([0.8, 1.1], { eixos: LA, min: 0.1, passo: 0.05, unidade: "m", grupo: "Física", rotulo: "Tamanho" }),
@@ -498,6 +550,20 @@ export class Inimigo2D extends CorpoBase2D {
       dica: "Se vazio ou sem nós no grupo, procura o primeiro Personagem2D controlado.",
     }),
     visao: P.numero(6, { min: 0, max: 100, passo: 0.5, unidade: "m", grupo: "Sentidos", rotulo: "Alcance da visão" }),
+    precisaVer: P.sim(true, {
+      grupo: "Sentidos",
+      rotulo: "Precisa de ver o alvo",
+      dica: "Desligado: sabe onde está o alvo dentro do alcance da visão, mesmo atrás de paredes.",
+    }),
+    memoria: P.numero(4, {
+      min: 0,
+      max: 120,
+      passo: 0.5,
+      unidade: "s",
+      grupo: "Sentidos",
+      rotulo: "Procura durante",
+      dica: "Só com Navegacao2D: depois de perder o alvo de vista, vai até onde o viu.",
+    }),
     alcanceAtaque: P.numero(1.1, { min: 0.2, max: 20, passo: 0.1, unidade: "m", grupo: "Ataque", rotulo: "Alcance do ataque" }),
     dano: P.numero(10, { min: 0, max: 1000, passo: 1, grupo: "Ataque", rotulo: "Dano" }),
     cadencia: P.numero(1, { min: 0.1, max: 10, passo: 0.1, unidade: "s", grupo: "Ataque", rotulo: "Tempo entre ataques" }),
@@ -516,6 +582,19 @@ export class Inimigo2D extends CorpoBase2D {
     this._origem = null;
     this._viaAlvo = false;
     this._esperaAtaque = 0;
+    this._esquecerCaminho();
+  }
+
+  /** O que só serve com um nó Navegacao2D na cena. */
+  _esquecerCaminho() {
+    /** @type {number[] | null} onde o alvo foi visto pela última vez; null: não anda à procura */
+    this._ultimoVisto = null;
+    /** @type {number} segundos sem o ver */
+    this._semVer = 0;
+    /** @type {boolean} saiu do posto atrás de alguém e ainda não voltou */
+    this._voltar = false;
+    /** @type {Seguidor2D} */
+    this._seguidor = new Seguidor2D();
   }
 
   get vidaAtual() {
@@ -533,6 +612,7 @@ export class Inimigo2D extends CorpoBase2D {
     this._estado = "patrulha";
     this._viaAlvo = false;
     this._esperaAtaque = 0;
+    this._esquecerCaminho();
     const m = this.mundo2d;
     this._origem = [m.x, m.y];
   }
@@ -573,7 +653,7 @@ export class Inimigo2D extends CorpoBase2D {
     if (!this.arvore) return null;
     const grupo = String(this.alvo ?? "").trim();
     if (grupo) {
-      const lista = this.arvore.doGrupo?.(grupo) ?? [];
+      const lista = this.arvore.grupo(grupo);
       const vivo = lista.find((n) => n !== this && n.mundo);
       if (vivo) return vivo;
     }
@@ -614,80 +694,201 @@ export class Inimigo2D extends CorpoBase2D {
       this.corpo.teleportar(m.x, m.y, m.rot);
       this._dito = [m.x, m.y, m.rot];
     }
-    const m = this.mundo2d;
-    if (!this._origem) this._origem = [m.x, m.y];
+    const lugar = this.mundo2d;
+    if (!this._origem) this._origem = [lugar.x, lugar.y];
     if (this._esperaAtaque > 0) this._esperaAtaque = Math.max(0, this._esperaAtaque - dt);
 
-    const alvo = this._acharAlvo();
+    const nav = this._navegacao();
+    const sentido = this._sentir(this._acharAlvo(), lugar);
+    const sabe = this._lembrar(sentido, nav, dt);
+    // não se ataca através de uma parede, mesmo sabendo que o alvo lá está
+    if (sentido.ve && sentido.linha && this._aoAlcance(sentido, nav)) this._atacar(sentido);
+    else if (sabe && nav) this._perseguirPeloCaminho(nav, sentido, dt);
+    else if (sabe) this._perseguirADireito(lugar, sentido);
+    else if (!(nav && this._voltarAoPosto(nav, dt))) this._patrulhar(lugar);
+    this._deslocar(dt);
+  }
+
+  /** O nó Navegacao2D que serve aqui, ou null. Só conta em vista de cima. */
+  _navegacao() {
+    if (!this.vistaDeCima || !this.arvore) return null;
+    const onde = this.mundo;
+    return this.arvore.grupo("_navegacao2d").find((no) => no.cobre(onde)) ?? null;
+  }
+
+  /**
+   * Onde está o alvo, se está ao alcance e se há uma parede no meio.
+   * @param {No2D | null} alvo
+   * @param {{ x: number, y: number }} lugar
+   */
+  _sentir(alvo, lugar) {
     this._alvoAtual = alvo;
-    let ve = false;
-    let dist = Infinity;
-    let dxAlvo = 0;
-    let dyAlvo = 0;
-    if (alvo && this.visao > 0) {
-      const ma = alvo.mundo2d ?? { x: alvo.mundo[0], y: alvo.mundo[1] };
-      dxAlvo = ma.x - m.x;
-      dyAlvo = ma.y - m.y;
-      dist = Math.hypot(dxAlvo, dyAlvo);
-      if (dist <= this.visao) {
-        ve = true;
-        // linha de vista quando há física 2D
-        const fisica = this.jogo?.fisica;
-        if (fisica && !fisica.d3 && typeof fisica.raio === "function" && dist > 0.2) {
-          const hit = fisica.raio([m.x, m.y], [dxAlvo / dist, dyAlvo / dist], dist - 0.1, this.corpo);
-          if (hit && hit.corpo?.dados?.no && hit.corpo.dados.no !== alvo) ve = false;
-        }
-      }
+    const sentido = { alvo, ve: false, linha: false, dx: 0, dy: 0, dist: Infinity, onde: null };
+    if (!alvo || !(this.visao > 0)) return sentido;
+    const doAlvo = alvo.mundo2d ?? { x: alvo.mundo[0], y: alvo.mundo[1] };
+    sentido.onde = [doAlvo.x, doAlvo.y];
+    sentido.dx = doAlvo.x - lugar.x;
+    sentido.dy = doAlvo.y - lugar.y;
+    sentido.dist = Math.hypot(sentido.dx, sentido.dy);
+    if (sentido.dist > this.visao) return sentido;
+    sentido.linha = true;
+    // linha de vista quando há física 2D
+    const fisica = this.jogo?.fisica;
+    const dist = sentido.dist;
+    if (fisica && !fisica.d3 && typeof fisica.raio === "function" && dist > 0.2) {
+      const hit = fisica.raio([lugar.x, lugar.y], [sentido.dx / dist, sentido.dy / dist], dist - 0.1, this.corpo);
+      if (hit && hit.corpo?.dados?.no && hit.corpo.dados.no !== alvo) sentido.linha = false;
     }
+    sentido.ve = sentido.linha || !this.precisaVer;
+    return sentido;
+  }
 
-    if (ve && !this._viaAlvo) {
+  /**
+   * Diz se sabe do alvo, e emite «viu» e «perdeu». Com navegação, só o perde quando desiste de o procurar.
+   * @param {object} sentido O que _sentir() viu.
+   * @param {object | null} nav
+   * @param {number} dt
+   * @returns {boolean}
+   */
+  _lembrar(sentido, nav, dt) {
+    let sabe = sentido.ve;
+    if (!nav) this._ultimoVisto = null;
+    else if (sentido.ve) {
+      this._ultimoVisto = sentido.onde;
+      this._semVer = 0;
+    } else if (this._ultimoVisto) {
+      this._semVer += dt;
+      if (this._semVer > this.memoria || !sentido.alvo) this._ultimoVisto = null;
+      sabe = !!this._ultimoVisto;
+    }
+    if (sabe && !this._viaAlvo) {
       this._viaAlvo = true;
-      this.emitir("viu", alvo);
-    } else if (!ve && this._viaAlvo) {
+      this.emitir("viu", sentido.alvo);
+    } else if (!sabe && this._viaAlvo) {
       this._viaAlvo = false;
-      this.emitir("perdeu", alvo);
+      this.emitir("perdeu", sentido.alvo);
     }
+    return sabe;
+  }
 
-    if (ve && dist <= this.alcanceAtaque) {
-      this._estado = "atacar";
+  /**
+   * Ao alcance do golpe. Com navegação, encostar ao alvo também chega: os corpos não deixam ir mais perto.
+   * @param {object} sentido
+   * @param {object | null} nav
+   */
+  _aoAlcance(sentido, nav) {
+    if (sentido.dist <= this.alcanceAtaque) return true;
+    if (!nav) return false;
+    const meu = this.mundo2d;
+    const [largura, altura] = this.caixa2d();
+    const meiaLargura = (largura * Math.abs(meu.sx)) / 2;
+    const meiaAltura = (altura * Math.abs(meu.sy)) / 2;
+    const dele = sentido.alvo.mundo2d;
+    const [larguraDele, alturaDele] = sentido.alvo.caixa2d?.() ?? [0, 0];
+    const foraX = Math.abs(sentido.dx) - meiaLargura - (larguraDele * Math.abs(dele?.sx ?? 1)) / 2;
+    const foraY = Math.abs(sentido.dy) - meiaAltura - (alturaDele * Math.abs(dele?.sy ?? 1)) / 2;
+    return Math.hypot(Math.max(0, foraX), Math.max(0, foraY)) <= 0.05;
+  }
+
+  /** @param {object} sentido */
+  _atacar(sentido) {
+    this._estado = "atacar";
+    this.vx = 0;
+    if (this.vistaDeCima) this.vy = 0;
+    if (Math.abs(sentido.dx) > 0.05) this.direcao = sentido.dx >= 0 ? 1 : -1;
+    if (this._esperaAtaque <= 0) {
+      this._esperaAtaque = this.cadencia;
+      this.emitir("atacou", sentido.alvo, this.dano);
+    }
+  }
+
+  /**
+   * @param {{ x: number, y: number }} lugar
+   * @param {object} sentido
+   */
+  _perseguirADireito(lugar, sentido) {
+    this._estado = "perseguir";
+    const { dx, dy, dist } = sentido;
+    if (this.vistaDeCima) {
+      const len = Math.max(1e-4, dist);
+      this.vx = (dx / len) * this.velocidade;
+      this.vy = (dy / len) * this.velocidade;
+      if (Math.abs(dx) > 0.05) this.direcao = dx >= 0 ? 1 : -1;
+      return;
+    }
+    this.direcao = dx >= 0 ? 1 : -1;
+    if (this.evitarBeiras && this.noChao && !this._temChaoAFrente(lugar, this.direcao)) this.vx = 0;
+    else this.vx = this.direcao * this.velocidade;
+  }
+
+  /**
+   * Segue o caminho até um sítio. false: não há caminho, ou já lá está.
+   * @param {object} nav
+   * @param {number[]} destino
+   * @param {number} dt
+   */
+  _irPeloCaminho(nav, destino, dt) {
+    const estado = this.corpo?.estado();
+    const de = estado ? [estado.x, estado.y] : this.mundo;
+    const rumo = this._seguidor.passo(nav, de, destino, this._medidasNoMapa(), this.velocidade, dt);
+    this.vx = rumo?.[0] ?? 0;
+    this.vy = rumo?.[1] ?? 0;
+    if (Math.abs(this.vx) > 0.05) this.direcao = this.vx >= 0 ? 1 : -1;
+    return !!rumo && !this._seguidor.chegou;
+  }
+
+  /**
+   * @param {object} nav
+   * @param {object} sentido
+   * @param {number} dt
+   */
+  _perseguirPeloCaminho(nav, sentido, dt) {
+    this._estado = "perseguir";
+    this._voltar = true;
+    const falta = this._irPeloCaminho(nav, this._ultimoVisto, dt);
+    // chegou onde o viu e não o vê: desiste
+    if (!falta && !sentido.ve && this._seguidor.chegou) this._ultimoVisto = null;
+  }
+
+  /**
+   * @param {object} nav
+   * @param {number} dt
+   */
+  _voltarAoPosto(nav, dt) {
+    if (!this._voltar) return false;
+    this._estado = "patrulha";
+    this._voltar = this._irPeloCaminho(nav, this._origem, dt);
+    return this._voltar;
+  }
+
+  /** O tamanho com que anda no mapa: o raio se é uma bola, senão as meias medidas da forma. */
+  _medidasNoMapa() {
+    const m = this.mundo2d;
+    if (this.forma === "bola") return this.raio * Math.max(Math.abs(m.sx), Math.abs(m.sy));
+    const [largura, altura] = this.caixa2d();
+    return [(largura * Math.abs(m.sx)) / 2, (altura * Math.abs(m.sy)) / 2];
+  }
+
+  /** @param {{ x: number, y: number }} lugar */
+  _patrulhar(lugar) {
+    this._estado = "patrulha";
+    if (!(this.patrulha > 0)) {
       this.vx = 0;
       if (this.vistaDeCima) this.vy = 0;
-      if (Math.abs(dxAlvo) > 0.05) this.direcao = dxAlvo >= 0 ? 1 : -1;
-      if (this._esperaAtaque <= 0) {
-        this._esperaAtaque = this.cadencia;
-        this.emitir("atacou", alvo, this.dano);
-      }
-    } else if (ve) {
-      this._estado = "perseguir";
-      if (this.vistaDeCima) {
-        const len = Math.max(1e-4, dist);
-        this.vx = (dxAlvo / len) * this.velocidade;
-        this.vy = (dyAlvo / len) * this.velocidade;
-        if (Math.abs(dxAlvo) > 0.05) this.direcao = dxAlvo >= 0 ? 1 : -1;
-      } else {
-        this.direcao = dxAlvo >= 0 ? 1 : -1;
-        if (this.evitarBeiras && this.noChao && !this._temChaoAFrente(m, this.direcao)) {
-          this.vx = 0;
-        } else {
-          this.vx = this.direcao * this.velocidade;
-        }
-      }
-    } else if (this.patrulha > 0) {
-      this._estado = "patrulha";
-      if (m.x > this._origem[0] + this.patrulha) this.direcao = -1;
-      else if (m.x < this._origem[0] - this.patrulha) this.direcao = 1;
-      else if (this._temParedeAFrente(m, this.direcao)) this.direcao = -this.direcao;
-      else if (!this.vistaDeCima && this.evitarBeiras && this.noChao && !this._temChaoAFrente(m, this.direcao)) {
-        this.direcao = -this.direcao;
-      }
-      this.vx = this.direcao * this.velocidade * 0.65;
-      if (this.vistaDeCima) this.vy = 0;
-    } else {
-      this._estado = "patrulha";
-      this.vx = 0;
-      if (this.vistaDeCima) this.vy = 0;
+      return;
     }
+    if (lugar.x > this._origem[0] + this.patrulha) this.direcao = -1;
+    else if (lugar.x < this._origem[0] - this.patrulha) this.direcao = 1;
+    else if (this._temParedeAFrente(lugar, this.direcao)) this.direcao = -this.direcao;
+    else if (!this.vistaDeCima && this.evitarBeiras && this.noChao && !this._temChaoAFrente(lugar, this.direcao)) {
+      this.direcao = -this.direcao;
+    }
+    this.vx = this.direcao * this.velocidade * 0.65;
+    if (this.vistaDeCima) this.vy = 0;
+  }
 
+  /** @param {number} dt */
+  _deslocar(dt) {
     if (this.vistaDeCima) {
       if (this.corpo) this.noChao = this.corpo.mover(this.vx * dt, this.vy * dt);
       else {
@@ -704,7 +905,30 @@ export class Inimigo2D extends CorpoBase2D {
       this.pos[1] += this.vy * dt;
     }
     this.noChao = tocou;
+    this._semChao = tocou ? 0 : (this._semChao ?? 0) + dt;
     if (tocou && this.vy < 0) this.vy = 0;
+  }
+
+  /**
+   * O que a ArvoreDeAnimacao lê. Os mesmos nomes do Personagem2D, para o mesmo grafo servir aos dois.
+   * @returns {{ velocidade: number, frente: number, lado: number, sobe: number, noChao: boolean, trepa: boolean }}
+   */
+  valoresDaAnimacao() {
+    const x = this.morto ? 0 : this.vx;
+    const y = this.morto ? 0 : this.vy;
+    if (this.vistaDeCima) {
+      return { velocidade: Math.hypot(x, y), frente: y, lado: x, sobe: 0, noChao: true, trepa: false };
+    }
+    // um instante sem tocar no chão não é um salto
+    const noAr = this._semChao > 0.1;
+    return {
+      velocidade: Math.abs(x),
+      frente: x * this.direcao,
+      lado: x,
+      sobe: noAr ? y : 0,
+      noChao: !noAr,
+      trepa: false,
+    };
   }
 
   desenhar() {

@@ -474,6 +474,7 @@ const v2j = (await import("./vista-jogo2d.js")).criarVistaJogo2D({
   cores: { sel: "#ff9d3c", ativo: "#ffd84a", livre: "#e8ecf2", fisica: "#5ed0ff" },
   donoDe,
   encaixe: () => encaixe,
+  antesDoArrasto: (n, valores) => antesDoArrasto(n, valores),
 });
 
 // ---------- grelha ----------
@@ -1281,18 +1282,26 @@ function arrastar(x, y, ctrl) {
     );
   }
 }
+/**
+ * Com um instante à vista, o que a cena tem é o valor de antes do arrasto.
+ * Se isto virar uma chave, é a esse que se volta.
+ * @param {object} n
+ * @param {Record<string, unknown>} valores
+ */
+function antesDoArrasto(n, valores) {
+  if (!previa) return;
+  if (!previa.antes.has(n)) previa.antes.set(n, new Map());
+  const guardados = previa.antes.get(n);
+  for (const [prop, valor] of Object.entries(valores)) {
+    if (!guardados.has(prop)) guardados.set(prop, copiaDe(valor));
+  }
+}
 function acabarArrasto(cancelar = false) {
   const a = arrasto;
   arrasto = null;
   if (a?.topo[0]?.n.eOsso) return poses.acabarArrasto(cancelar || !a.mexeu);
   if (!a?.mexeu) return;
-  // com um instante à vista, o que a cena tem é o valor de antes do arrasto: se isto virar uma chave, é a esse que se volta
-  if (previa)
-    for (const t of a.topo) {
-      if (!previa.antes.has(t.n)) previa.antes.set(t.n, new Map());
-      for (const k of ["pos", "rot", "escala"])
-        if (!previa.antes.get(t.n).has(k)) previa.antes.get(t.n).set(k, [...t[k]]);
-    }
+  for (const t of a.topo) antesDoArrasto(t.n, { pos: t.pos, rot: t.rot, escala: t.escala });
   if (cancelar)
     for (const t of a.topo) {
       t.n.pos = t.pos;
@@ -1666,6 +1675,7 @@ addEventListener("keydown", (e) => {
   }
 });
 addEventListener("keyup", (e) => {
+  v2j.tecla(e); // o Espaço, que faz a mão de andar na vista, tem de se largar
   teclas.delete(e.code);
   if (rato && (e.key === "Shift" || e.key === "Control"))
     rato[e.key === "Shift" ? "shift" : "ctrl"] = false;
@@ -1876,6 +1886,7 @@ function porEnsaio(dt) {
 let previa = null; // { id, nome, t, antes: nó → (propriedade → valor que a cena tem), clips: modelos postos numa pose, toca: { fase } }
 const copiaDe = (v) => (Array.isArray(v) ? [...v] : v);
 const refazerModelo = (n) => {
+  if (!n.modelo) n.parar?.(); // um sprite sem animação de começo volta ao quadro que a cena diz
   n.desconstruir();
   n.construir();
   n._refeito();
@@ -2231,6 +2242,7 @@ Object.assign(vista, {
     }
     const guardado = previa?.antes.get(n);
     if (guardado?.has(nome)) guardado.set(nome, copiaDe(valor));
+    provaEstados.mudouNaCena(n, nome, valor);
     n.definir(nome, valor);
     if (previa && (id === previa.id || previa.clips.has(n))) mostrarPrevia(previa.t);
     if (n instanceof C.Terreno) for (const d of arvore.raiz.filhos) refazerDispersoes(d);
@@ -2310,6 +2322,12 @@ Object.assign(vista, {
     pincel = { modo: "subir", raio: 5, forca: 0.4, suave: 0.7, tinta: null, ...o };
     canvas.style.cursor = "crosshair";
   },
+  /** O pincel dos mosaicos de um Mapa2D: { id, ferramenta, letra }. null larga-o. */
+  pincelDoMapa: (escolha) => v2j.pincelDoMapa(escolha),
+  /** As letras de um Mapa2D, para a paleta, e o que está mal no tileset. propriedades: as do nó, já com as de origem. */
+  letrasDoMapa: (propriedades) => C.letrasDoMapa?.(propriedades) ?? null,
+  /** A propriedade «mosaicos» com o mosaico de uma letra trocado, junto ou tirado (null). */
+  comMosaico: (texto, letra, mosaico) => C.comMosaico(texto, letra, mosaico),
   /** Uma pincelada que cobre o terreno todo. */
   esculpirTudo(id, o) {
     const n = nos.get(id);
@@ -2624,6 +2642,8 @@ function refazerDispersoes(n) {
 const desenhar = jogo.desenhar;
 let mudou = 0;
 jogo.desenhar = (dt, alfa) => {
+  if (previa?.toca) avancarPrevia(dt);
+  provaEstados.passar(dt);
   if (v2.ativo) return v2.desenhar();
   if (v2j.ativo) {
     v2j.desenhar(dt);
@@ -2632,9 +2652,7 @@ jogo.desenhar = (dt, alfa) => {
   }
   voar(dt);
   if (traco) esculpirAgora(dt);
-  if (previa?.toca) avancarPrevia(dt);
   if (ensaio) porEnsaio(dt);
-  provaEstados.passar(dt);
   poses.passar(dt);
   if (destino) {
     const k = 1 - Math.exp(-dt * 14);
@@ -2786,6 +2804,8 @@ if (parent !== window) {
     "gerador",
     "esculpiu",
     "pincel",
+    "pintouMapa",
+    "pincelDoMapa",
   ])
     vista.ao[nome] = (...a) => dizer({ oficina: "ao", nome, a });
   const PEDIDOS = new Set(Object.keys(vista).filter((k) => typeof vista[k] === "function"));

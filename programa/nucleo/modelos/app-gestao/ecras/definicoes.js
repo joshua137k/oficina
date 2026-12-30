@@ -9,7 +9,11 @@ const ASPETOS = [
   ["escuro", "Escuro"],
 ];
 
-/** @param {string} aspeto */
+/**
+ * Aplica o tema claro, escuro ou o do sistema.
+ *
+ * @param {string} aspeto
+ */
 function aplicarAspeto(aspeto) {
   const esquemas = { claro: "light", escuro: "dark" };
   document.documentElement.style.colorScheme = esquemas[aspeto] ?? "";
@@ -38,12 +42,13 @@ async function exportar() {
   const texto = [titulos, ...linhas].map((linha) => linha.map(celula).join(";")).join("\r\n");
   try {
     const guardado = await AppBridge.saveFileAs("artigos.csv", "\ufeff" + texto);
-    if (guardado) avisar("Lista de artigos exportada."); // null: o utilizador cancelou
+    if (guardado) avisar("Lista de artigos exportada.");
   } catch (erro) {
     avisar("Não consegui exportar: " + erro.message, "erro");
   }
 }
 
+/** O ecrã das definições: o aspeto e a exportação da lista. */
 export async function desenharDefinicoes() {
   const titulo = "Definições";
   const atual = await lerDefinicao("aspeto", "sistema");

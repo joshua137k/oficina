@@ -1,5 +1,6 @@
 // A árvore de animação: que animação toca em cada momento, por estados e regras, como o AnimationTree do Godot.
 import { NoCena, P } from "./no3d.js";
+import { adaptadorDe, procurarAlvo } from "./estados-alvos.js";
 import { DO_PERSONAGEM, Valores, passagemAFazer, pesosDaMistura } from "./estados-contas.js";
 import { erroNoGrafo } from "./estados-validar.js";
 
@@ -8,17 +9,21 @@ const FADE = 0.2;
 
 export class ArvoreDeAnimacao extends NoCena {
   static descricao =
-    "Escolhe a animação de um Modelo por estados e regras: parado, correr, saltar. " +
-    "As camadas mexem só alguns ossos. Dentro de um Personagem já sabe a velocidade e se está no chão.";
+    "Escolhe a animação por estados e regras: parado, correr, saltar. Anima um Modelo, um SpriteAnimado2D " +
+    "ou um Animador (bonecos por peças, sem esqueleto). As camadas mexem só alguns ossos, e só num Modelo. " +
+    "Dentro de um Personagem ou de um Personagem2D já sabe a velocidade e se está no chão.";
   static marca = "animador";
   static folha = true;
   static props = {
     grafo: { tipo: "grafo", valor: {}, grupo: "Animação", rotulo: "Estados" },
     modelo: P.no({
       grupo: "Animação",
-      dica: "O Modelo a animar. Vazio: o pai, ou o primeiro que houver dentro dele.",
+      rotulo: "Alvo",
+      dica:
+        "O Modelo, o SpriteAnimado2D ou o Animador a conduzir. Vazio: o pai, ou o que houver dentro dele " +
+        "(primeiro um Modelo, depois um SpriteAnimado2D, depois um Animador).",
     }),
-    ligada: P.sim(true, { grupo: "Animação", dica: "Desligada, o modelo fica para o guião." }),
+    ligada: P.sim(true, { grupo: "Animação", dica: "Desligada, as animações ficam para o guião." }),
   };
   static sinais = ["mudou", "acabou"];
 
@@ -26,8 +31,11 @@ export class ArvoreDeAnimacao extends NoCena {
     this._valores = new Valores(this.grafo.valores);
     /** @type {{ estado: string, acabou: boolean }[]} Onde vai cada camada. */
     this._onde = [];
-    /** @type {object | null} O modelo onde a árvore já começou. */
+    /** @type {object | null} A montagem do alvo onde a árvore já começou. */
     this._comecada = null;
+    /** @type {object | null} O adaptador do alvo: ver estados-alvos.js. */
+    this._conduz = null;
+    this._avisou = false;
     this._erro = erroNoGrafo(this.grafo);
     if (this._erro && !this.editor) console.error(`${this.caminho}: ${this._erro}`);
   }
@@ -35,10 +43,10 @@ export class ArvoreDeAnimacao extends NoCena {
     this._largar();
   }
   _largar() {
-    const modelo = this._comecada;
-    for (const { nome } of this.grafo.camadas?.slice(1) ?? []) modelo?.camada(null, { qual: nome });
+    this._conduz?.largar();
     if (this._dono?._estados === this) this._dono._estados = null;
     this._comecada = null;
+    this._conduz = null;
   }
   /** @param {string} nome */
   _mudarLeve(nome) {
@@ -47,16 +55,14 @@ export class ArvoreDeAnimacao extends NoCena {
     return true;
   }
 
-  /** O nó Modelo que esta árvore anima. */
+  /** O nó que esta árvore anima: um Modelo, um SpriteAnimado2D ou um Animador. */
   get alvo() {
-    if (this.modelo) return this.obter(this.modelo);
-    const eModelo = (no) => "modelo" in no && !!no.tocar;
-    return eModelo(this.pai) ? this.pai : this.pai?.encontrar(eModelo);
+    return this.modelo ? this.obter(this.modelo) : procurarAlvo(this.pai);
   }
-  /** O Personagem de onde vêm a velocidade e o chão. */
+  /** O Personagem ou o Personagem2D de onde vêm a velocidade e o chão. */
   get _personagem() {
     let no = this.pai;
-    while (no && !no.aAndarA) no = no.pai;
+    while (no && !no.aAndarA && !no.valoresDaAnimacao) no = no.pai;
     return no;
   }
 
@@ -114,7 +120,9 @@ export class ArvoreDeAnimacao extends NoCena {
     const qual = this._qual(camada);
     if (!(estado in (this.grafo.camadas?.[qual]?.estados ?? {})))
       throw new Error(`${this.caminho}: não há o estado «${estado}»`);
-    if (this._comecar()) this._entrar(qual, estado, fade);
+    if (!this._comecar()) return this;
+    if (qual > 0 && !this._conduz.constructor.comCamadas) throw new Error(this._semCamadas());
+    this._entrar(qual, estado, fade);
     return this;
   }
   /** @param {string} [camada] */
@@ -123,18 +131,48 @@ export class ArvoreDeAnimacao extends NoCena {
     return (this.grafo.camadas ?? []).findIndex(({ nome }) => nome === camada);
   }
 
-  /** Começa no modelo, se ele já lá estiver. @returns {object | null} O modelo. */
+  /** Começa no alvo, se ele já lá estiver. @returns {boolean} */
   _comecar() {
+    if (this._erro || !this.grafo.camadas) return false;
     const dono = this.alvo;
-    const modelo = dono?.modelo;
-    if (!modelo || this._erro || !this.grafo.camadas) return null;
-    if (modelo === this._comecada) return modelo;
+    const Adaptador = dono && adaptadorDe(dono);
+    if (this.modelo && dono && !Adaptador) this._avisar(this._naoServe(dono));
+    const montagem = Adaptador?.montagemDe(dono);
+    if (!montagem) return false;
+    if (montagem === this._comecada) return true;
     this._largar();
-    this._comecada = modelo;
+    this._comecada = montagem;
+    this._conduz = new Adaptador(dono, this.grafo);
     this._dono = dono;
     dono._estados = this; // o Personagem e o Inimigo deixam de escolher as animações
-    this.grafo.camadas.forEach(({ inicial }, qual) => this._entrar(qual, inicial, 0));
-    return modelo;
+    if (this.grafo.camadas.length > 1 && !Adaptador.comCamadas) this._avisar(this._semCamadas());
+    if (this._conduz.falta) this._avisar(`${this.caminho}: ${this._conduz.falta}`);
+    this._camadas.forEach(({ inicial }, qual) => this._entrar(qual, inicial, 0));
+    return true;
+  }
+  /** As camadas que o alvo aceita: todas num Modelo, só a primeira nos outros. */
+  get _camadas() {
+    const { camadas } = this.grafo;
+    return this._conduz.constructor.comCamadas ? camadas : camadas.slice(0, 1);
+  }
+  /** Uma vez por montagem, e só no jogo. @param {string} frase */
+  _avisar(frase) {
+    if (this._avisou || this.editor) return;
+    this._avisou = true;
+    console.error(frase);
+  }
+  /** @param {object} dono */
+  _naoServe(dono) {
+    const tipo = dono.constructor.name;
+    return `${this.caminho}: «${this.modelo}» é um ${tipo}. Escolhe um Modelo, um SpriteAnimado2D ou um Animador`;
+  }
+  _semCamadas() {
+    const aMais = this.grafo.camadas.slice(1).map(({ nome }) => `«${nome}»`);
+    const { caminho, constructor } = this._dono;
+    return (
+      `${this.caminho}: as camadas precisam dos ossos de um Modelo, e «${caminho}» é um ${constructor.name}. ` +
+      `Só conta a primeira; ${aMais.join(", ")} não toca. Para isso usa outra ArvoreDeAnimacao com outro Animador`
+    );
   }
 
   /** @param {number} qual A camada. @param {string} nome O estado. @param {number} fade */
@@ -143,15 +181,9 @@ export class ArvoreDeAnimacao extends NoCena {
     this._onde[qual] = { estado: nome, acabou: false };
     const camada = this.grafo.camadas[qual];
     const estado = camada.estados[nome];
-    const { ciclo = true, anim } = estado;
-    const opcoes = { ciclo, fade, reiniciar: true, velocidade: this._velocidadeDe(estado) };
+    const { ciclo, anim } = estado;
     const oque = estado.mistura ? pesosDaMistura(estado, this._valores.agora) : (anim ?? null);
-    const modelo = this._comecada;
-    if (qual > 0) {
-      const { ossos, peso = 1 } = camada;
-      modelo.camada(oque, { ...opcoes, ossos, peso, qual: camada.nome });
-    } else if (estado.mistura) modelo.misturar(oque, opcoes);
-    else modelo.tocar(oque, opcoes);
+    this._conduz.tocar(qual, oque, { ciclo, fade, velocidade: this._velocidadeDe(estado) });
     if (antes !== null) this.emitir("mudou", nome, antes, camada.nome);
   }
 
@@ -162,16 +194,11 @@ export class ArvoreDeAnimacao extends NoCena {
       : velocidade;
   }
 
-  /** @param {number} qual A camada. @returns {import("../r3d/leitor.js").Leitor | undefined} */
-  _leitor(qual) {
-    if (qual === 0) return this._comecada.leitor;
-    return this._comecada.camadas.get(this.grafo.camadas[qual].nome)?.leitor;
-  }
-
   /** O que o Personagem está a fazer. */
   _lerPersonagem() {
     const quem = this._personagem;
     if (!quem) return;
+    if (quem.valoresDaAnimacao) return void Object.assign(this._valores.agora, quem.valoresDaAnimacao());
     // a andar pela animação, a velocidade é a que se pede: a que se tem sai da animação que se escolher
     const [x, z] = quem.velocidadePedida ?? quem.aAndarA;
     const virado = (quem.rot[1] + (quem.frenteZ ? 0 : 180)) * RAD;
@@ -200,7 +227,7 @@ export class ArvoreDeAnimacao extends NoCena {
   passar(dt, { lerPersonagem = true } = {}) {
     if (!this._comecar()) return;
     if (lerPersonagem) this._lerPersonagem();
-    this.grafo.camadas.forEach((camada, qual) => this._passarCamada(camada, qual));
+    this._camadas.forEach((camada, qual) => this._passarCamada(camada, qual));
     this._valores.passar(dt);
   }
 
@@ -208,7 +235,7 @@ export class ArvoreDeAnimacao extends NoCena {
   _passarCamada(camada, qual) {
     const onde = this._onde[qual];
     const { agora } = this._valores;
-    const acabou = !!this._leitor(qual)?.acabou;
+    const acabou = this._conduz.acabou(qual);
     if (acabou && !onde.acabou) this.emitir("acabou", onde.estado, camada.nome);
     onde.acabou = acabou;
     const passagem = passagemAFazer(camada, onde.estado, agora, acabou);
@@ -218,9 +245,7 @@ export class ArvoreDeAnimacao extends NoCena {
       return;
     }
     const estado = camada.estados[onde.estado];
-    const leitor = this._leitor(qual);
-    if (!leitor) return;
-    if (estado.mistura) leitor.misturar(pesosDaMistura(estado, agora));
-    leitor.velocidade = this._velocidadeDe(estado);
+    const pesos = estado.mistura ? pesosDaMistura(estado, agora) : null;
+    this._conduz.acertar(qual, pesos, this._velocidadeDe(estado));
   }
 }

@@ -78,7 +78,9 @@ export class Guiao {
   /** Lê uma cena ou outro ficheiro a meio do jogo: await this.carregar("cenas/chefe.cena.json"), e depois instanciar(). */
   carregar(ficheiro) {
     const { cenas } = this.arvore;
-    return ficheiro.endsWith(".cena.json") ? cenas.cena(ficheiro) : cenas.ler(ficheiro);
+    if (!ficheiro.endsWith(".cena.json")) return cenas.ler(ficheiro);
+    cenas.fixos.add(ficheiro);
+    return cenas.cena(ficheiro);
   }
   /** Muda para outra cena. */
   irPara(ficheiro) {

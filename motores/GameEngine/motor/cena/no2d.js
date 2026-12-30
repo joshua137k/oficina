@@ -12,6 +12,17 @@ export function render2dDe(no) {
 }
 
 /**
+ * A âncora de uma imagem, contando com um pai espelhado (escala X negativa).
+ * A imagem vira-se à volta do ponto do nó.
+ * @param {{ sx: number }} mundo O «mundo2d» do nó.
+ * @param {[number, number]} ancora
+ */
+export const ancoraNoMundo = ({ sx }, ancora) => (sx < 0 ? [1 - ancora[0], ancora[1]] : ancora);
+
+/** Um pai espelhado só num eixo troca o sentido em que os filhos rodam. @param {{ sx: number, sy: number }} mundo */
+export const sentidoDaRotacao = ({ sx, sy }) => (sx * sy < 0 ? -1 : 1);
+
+/**
  * Nó com lugar no plano 2D. pos em metros [x, y] (Y para cima), rot em graus, escala [sx, sy].
  * Os filhos seguem o pai, incluindo posição, rotação, escala e camada.
  */
@@ -105,7 +116,7 @@ export class No2D extends NoCena {
     const ly = this.pos[1] * pm.sy;
     t.x = pm.x + c * lx - s * ly;
     t.y = pm.y + s * lx + c * ly;
-    t.rot = pm.rot + rx;
+    t.rot = pm.rot + rx * sentidoDaRotacao(pm);
     t.sx = pm.sx * this.escala[0];
     t.sy = pm.sy * this.escala[1];
     t.ySort = !!this.ordenarPorY || !!pm.ySort;
@@ -153,8 +164,13 @@ export class No2D extends NoCena {
   olharPara(x, y) {
     const m = this.mundo2d;
     const anguloMundo = Math.atan2(y - m.y, x - m.x);
-    const basePai = this._pai2 ? this._pai2.mundo2d.rot : 0;
-    this.rot = ((anguloMundo - basePai) * 180) / Math.PI;
+    if (!this._pai2) {
+      this.rot = anguloMundo / GRAUS;
+      return this;
+    }
+    const pai = this._pai2.mundo2d;
+    const paraTras = pai.sx < 0 ? Math.PI : 0; // num pai virado ao contrário, o +X do nó aponta para o outro lado
+    this.rot = ((anguloMundo - paraTras - pai.rot) * sentidoDaRotacao(pai)) / GRAUS;
     return this;
   }
 

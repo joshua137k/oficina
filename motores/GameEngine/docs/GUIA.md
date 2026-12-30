@@ -251,6 +251,17 @@ Em pausa (`jogo.pausado` ou `arvore.pausada`) o som do jogo cala-se. Depois volt
 
 Som 3D (eco de sala, abafar atrás de paredes, auscultadores): módulo opcional, secção 20.
 
+### Memória ao trocar de cena
+
+Com `"largarRecursos": true` no `projeto.json`, cada troca de cena tira da memória o que a nova já não usa: ficheiros, cenas, guiões, materiais e texturas 2D.
+Os projetos novos já o trazem. Os antigos não mudam.
+
+- Fica sempre o que o código pediu com `this.carregar()` ou `cenas.ler()`, e o `static precarregar` de um guião vivo.
+- Um guião que use `jogo.recursos.get()` de um ficheiro que só uma cena anterior carregava passa a falhar.
+  Junta-o a `static precarregar`. O mesmo para nós tirados da árvore e guardados para voltar a meter.
+- À mão, a meio de uma cena: `this.arvore.largarSemUso()`.
+- Prova: `node testes/testar-largar.mjs`.
+
 ## 5. Física (2D e 3D)
 
 ```js
@@ -2302,14 +2313,90 @@ Uma cena também pode herdar de outra: a raiz dela é `{ "cena": "cenas/casa.cen
 | Arrumar a interface | `Linha`, `Coluna`, `Grelha`, `Margens`, `Centro` |
 | Campos da interface | `Lista`, `Separadores`, `Deslizar`, `CampoDeTexto`, `Interruptor`, `Seletor` |
 | Vida | `Habitat` (precisa de `"modulos": ["motor/vida/no.js"]`; a Oficina junta isto sozinha) |
+| Cenas 2D | `No2D` e 31 tipos acabados em `2D` (ver «Cenas 2D: os nós») |
 
 - A frente de um nó é `-Z`, como no Godot.
 - `Personagem` já anda, corre, salta e troca as animações. Mete o `Modelo` como filho.
 - `Personagem` tem a origem nos pés. Um corpo com a origem no centro não precisa de `centro`.
+- Bola, cápsula e cilindro não se achatam. Com a escala desigual, o raio cobre o eixo maior e a consola avisa. Para achatar usa `caixa`.
 - Um só `Sol` e um só `Ambiente` por cena. O `Ambiente` aceita um mapa de luz `.hdr` (secção 21.2.3).
 - `Habitat` cria relevo, clima, plantas e animais (secção 22).
 - `Camara` com `seguir`: liga «Chegar-se nas paredes» para a câmara não ficar atrás de uma parede. Só conta com o que tem colisão.
 - `Dispersao.sitios` tem o lugar de cada cópia, `[x, y, z, escala]`. Serve para escolher uma clareira.
+
+### Cenas 2D: os nós
+
+Um jogo 2D faz-se como um 3D, com cenas e nós. Cria-se com o modelo `jogo2d` (`"modo": "2d"` no `projeto.json`). A raiz é um `No2D`.
+Unidades em metros, Y para cima, `rot` em graus, `camada` maior fica à frente. O editor abre estas cenas numa vista 2D.
+
+| Grupo | Tipos |
+|---|---|
+| Base | `No2D`, `Marcador2D` |
+| O que se vê | `Sprite2D`, `SpriteAnimado2D`, `Forma2D`, `Poligono2D`, `Linha2D`, `Rasto2D`, `Particulas2D`, `Texto2D`, `Paralaxe2D`, `Mapa2D` |
+| Luz, câmara e ecrã | `Camara2D`, `Luz2D`, `LuzDirecional2D`, `OclusorLuz2D`, `Ambiente2D` |
+| Física | `CorpoFixo2D`, `CorpoDinamico2D`, `CorpoAnimado2D`, `Personagem2D`, `Area2D`, `Junta2D`, `MaoDoRato2D`, `Raio2D` |
+| Jogo | `Inimigo2D`, `Navegacao2D`, `Projetil2D`, `Caminho2D`, `SeguirCaminho2D`, `Som2D`, `Dialogo2D` |
+
+- `oficina_tipos` dá as propriedades de cada um.
+- `Animador`, `ArvoreDeAnimacao` e `Temporizador` servem também em 2D.
+- `Sprite2D.ancora` é o ponto à volta do qual roda: `[0.5, 1]` é a ponta de cima. Num boneco por peças, cada membro é filho do anterior.
+- `Personagem2D` não vira a imagem sozinho. No guião: `this.obter("Folha").espelhar = personagem.direcao < 0`.
+
+### Mapa2D: tileset, bordas automáticas e pintura
+
+O mapa é texto em `linhas` (a primeira é o topo). Sem `tileset`, cada letra é uma cor (`cores`). Com `tileset`, cada letra é um mosaico.
+
+| Propriedade | Omissão | O que é |
+|---|---|---|
+| `tileset` | `""` | Imagem com os mosaicos em grelha, todos do mesmo tamanho e sem espaços entre eles |
+| `grelha` | `[4, 4]` | `[colunas, linhas]` da imagem |
+| `mosaicos` | `""` | Que mosaico é cada letra |
+| `pixelado` | `false` | Pixel art |
+| `normais` | `""` | Com tileset, é o mapa de normais dele: a mesma grelha |
+
+Em `mosaicos` escreve uma letra por linha (ou separadas por `;`), com `coluna,linha` a contar de 0 do canto de cima à esquerda:
+
+```
+#: auto 0,0
+=: 4,0
+```
+
+- `=: 4,0` é um mosaico simples.
+- `#: auto 0,0` é um bloco de 4 × 4 peças que começa em 0,0. A borda escolhe-se pelos quatro vizinhos.
+
+Ordem das 16 peças do bloco:
+
+| | col 0: borda esquerda | col 1: meio | col 2: borda direita | col 3: sem vizinhos dos lados |
+|---|---|---|---|---|
+| lin 0: borda de cima | canto cima-esquerda | cima | canto cima-direita | topo de pilar |
+| lin 1: meio | esquerda | miolo | direita | meio de pilar |
+| lin 2: borda de baixo | canto baixo-esquerda | baixo | canto baixo-direita | base de pilar |
+| lin 3: sem vizinho em cima nem em baixo | ponta esquerda de barra | meio de barra | ponta direita de barra | bloco sozinho |
+
+- Letras com o mesmo bloco ligam-se umas às outras. Fora do mapa conta como vazio.
+- Uma letra com mosaico vê-se sempre, mesmo sem estar em `solido` ou `decoracao`.
+- A `cor` geral não tinge mosaicos; só `cores`, por letra.
+- O `Mapa2D` ignora rotação e escala.
+
+**Pintar no editor:** escolhe o `Mapa2D` e abre o grupo «Pintar mosaicos» do Inspetor.
+
+- Carrega numa letra da paleta ou num mosaico da imagem. Um mosaico sem letra ganha uma.
+- Ferramentas: Lápis (B), Borracha (E), Retângulo (R), Balde (G), Conta-gotas (I). Shift apaga, Ctrl apanha a letra, Esc larga.
+- Teclado na vista: setas movem a casa, Enter pinta (dois Enter fazem um retângulo), Delete apaga.
+- Cada traço é um Ctrl+Z. Pintar fora faz o mapa crescer, sem nada se mexer no mundo. Limite: 250 000 casas.
+- Não há cantos interiores (pediam um conjunto de 47 peças), margens entre mosaicos, mosaicos animados nem várias camadas num nó.
+
+### Navegacao2D: inimigos que contornam paredes
+
+Junta um nó `Navegacao2D` à cena e liga `vistaDeCima` no `Inimigo2D`. Os sólidos do `Mapa2D` e os `CorpoFixo2D` são as paredes.
+
+- Nó: `casa` (0,25 m), `raio` (0,4), `area` (`[0, 0]`: automática), `mostrarNoEditor`, `pintar` (mostra por onde se anda).
+- `Inimigo2D`: `precisaVer` (ligado: só persegue o que vê) e `memoria` (4 s a procurar onde viu o alvo pela última vez).
+- Num guião: `nav.caminho(de, para, corpo)` (pontos, ou `null`), `nav.livre(...)`, `nav.aDireito(...)`, `nav.refazer()`.
+- Uma parede que muda é vista em meio segundo.
+- Só em vista de cima: não há caminhos com saltos em plataformas. `CorpoAnimado2D` e `CorpoDinamico2D` não contam como paredes.
+  Os inimigos não se desviam uns dos outros. A caixa por omissão (0,8 × 1,1) não passa num corredor de 1 m.
+- Prova: `node testes/testar-navegacao-2d.mjs`.
 
 ### Máquinas: juntas, motores e forças
 
@@ -2553,9 +2640,14 @@ Quem faz o jogo lê e muda o código dos jogos. Escreve-o para uma pessoa, como 
 4. **Nomes inteiros,** em português, que digam o que é: `velocidadeDeCorrida`, e não `vc`. Só `x`, `y`, `z`, `i`, `dt` e parecidos podem ser curtos.
 5. **Declara os campos no cimo da classe,** e não a meio de um método.
 6. **Funções curtas,** até 60 linhas, com um assunto cada. Ficheiros até 500 linhas. Um guião por comportamento.
-7. **A primeira linha diz para que serve o ficheiro.** Um comentário explica porquê, não repete o que o código já diz.
-8. **Sem truques:** nada de `a && b()` em vez de `if`, de vários `? :` seguidos, nem de contas dentro dos argumentos.
-9. **O que se vê fica na cena, não no código.** Nós, posições, cores e luzes vão em `.cena.json`. Assim quem faz o jogo muda-os no editor.
+7. **A primeira linha diz para que serve o ficheiro.**
+8. **Cada função tem por cima um bloco `/** */`** que diz o que ela faz, em frases. Só com `@param` não chega.
+9. **Dentro das funções não há comentários.** O que importa vai no bloco por cima. Um bocado que pede explicação passa a ser uma função
+   com bom nome, ou uma variável com bom nome. A exceção é um tipo: `/** @type {number} */`.
+10. **Sem truques:** nada de `a && b()` em vez de `if`, de vários `? :` seguidos, nem de contas dentro dos argumentos.
+11. **O que se vê fica na cena, não no código.** Nós, posições, cores e luzes vão em `.cena.json`. Assim quem faz o jogo muda-os no editor.
+
+As regras valem para o código que se cria e para o que se edita: quem mexe num ficheiro antigo deixa-o a cumpri-las.
 
 Antes de dizeres que acabaste, corre `oficina_codigo` no projeto. Só está pronto quando responder «Nada a dizer» nos ficheiros que escreveste. `oficina_codigo` com `arrumar: true` trata da indentação e das linhas: `const a = 1, b = 2;` e `abrir(), fechar();` ficam uma por linha. Compara o programa antes e depois, e não grava se deixasse de fazer o mesmo. Os nomes, os tipos e a divisão em funções são contigo.
 
@@ -2578,21 +2670,31 @@ export default class Guarda extends Guiao {
   /** @type {import("../motor/cena/index.js").No3D | null} */
   jogador = null;
 
+  /** Guarda o nó do jogador, para não o procurar a cada passo. */
   pronto() {
     this.jogador = this.obter("../Jogador");
   }
 
+  /** Persegue o jogador enquanto o vê. */
   atualizar(dt) {
     if (this.veOJogador()) this.perseguir(dt);
   }
 
-  /** @returns {boolean} Está perto o bastante para o ver, e ainda não chegou ao pé dele. */
+  /**
+   * Diz se o jogador está perto o bastante para o ver, e ainda longe para não lhe tocar.
+   *
+   * @returns {boolean}
+   */
   veOJogador() {
     const distancia = this.no.distancia(this.jogador);
     return distancia < this.distanciaDeVisao && distancia > this.distanciaDeParagem;
   }
 
-  /** @param {number} dt Segundos deste passo. */
+  /**
+   * Vira-se para o jogador, sem inclinar a cabeça, e anda em frente.
+   *
+   * @param {number} dt Segundos deste passo.
+   */
   perseguir(dt) {
     const [x, , z] = this.jogador.mundo;
     this.no.olharPara(x, this.no.mundo[1], z);
@@ -2681,7 +2783,7 @@ No editor, escolhe o Animador: a linha do tempo abre por baixo da vista. As anim
 - `ciclo`: `nao`, `repete` ou `vaivem`.
 - `c` é a curva dessa chave até à seguinte: `linear` (por omissão), `suave`, `entrar`, `sair`, `mola`, `ressalto`, `continua` (passa pelas chaves sem parar),
   `salto` (muda de repente na chave seguinte) ou `[x1, y1, x2, y2]`, como no CSS. Texto, sim/não e opções mudam sempre de repente.
-- Pista `clip`: começa uma animação de um `Modelo`. Aceita `fade`, `velocidade` e `ciclo` (por omissão repete).
+- Pista `clip`: começa uma animação de um `Modelo` ou de um `SpriteAnimado2D`. Aceita `velocidade` e `ciclo`; o `fade` só vale no `Modelo`.
 - Pista `chamar`: chama um método do guião ou do nó, com os `dados`. Cada chamada acontece uma vez por volta, mesmo com poucos fotogramas por segundo.
 
 ```js
@@ -2701,7 +2803,9 @@ a.pausado = true; a.irPara(0.5); a.parar();    // a.atual, a.tempo, a.aTocar
 
 ### ArvoreDeAnimacao: as animações por estados
 
-O nó `ArvoreDeAnimacao` escolhe a animação de um `Modelo` por estados e regras, como o `AnimationTree` do Godot. Põe-no dentro do `Modelo`, ou diz-lhe qual é na propriedade `modelo`.
+O nó `ArvoreDeAnimacao` escolhe uma animação por estados e regras, como o `AnimationTree` do Godot. Conduz um `Modelo`, um `SpriteAnimado2D` ou um `Animador`.
+O alvo é a propriedade `modelo` («Alvo»). Vazia, procura no pai e dentro dele, por esta ordem: `Modelo`, `SpriteAnimado2D`, `Animador`.
+Com um sprite e um `Animador` no mesmo pai, diz qual: `"modelo": "../Anim"`.
 No editor, escolhe o nó: o quadro abre por baixo da vista. **Fazer a partir do modelo** liga parado, andar, correr, saltar e trepar pelos nomes das animações. Puxa a bola de uma caixa até outra para fazer uma passagem. **Experimentar** dá um cursor a cada valor e o boneco responde, sem correr o jogo.
 Fica tudo na propriedade `grafo`:
 
@@ -2728,6 +2832,8 @@ Fica tudo na propriedade `grafo`:
 - **Valores:** um número, `true`, `false` ou `"gatilho"`. Um gatilho liga-se uma vez e apaga-se quando uma passagem o usa, ou ao fim de 0,3 s.
 - **Dentro de um `Personagem`** já há `velocidade`, `frente`, `lado`, `sobe` (metros por segundo), `noChao` e `trepa`. O Personagem deixa de escolher as animações: manda a árvore.
 - **Num `Inimigo`**, os gestos ligam o valor com o mesmo nome, se ele existir: `atacar`, `levar` e `morrer`.
+- **Dentro de um `Personagem2D` ou `Inimigo2D`** há os mesmos valores (a árvore é irmã do sprite). Visto de cima, `frente` é para cima (+) ou para baixo (−).
+  No `Inimigo2D` os gestos ligam-se no guião: `inimigo.sinal("atacou").ligar(() => estados.ligar("atacar"))`.
 - **Camadas:** a primeira é o corpo todo. As outras só mexem os `ossos` que disseres e os filhos deles. Um estado vazio (`{}`) deixa ver o que está por baixo. `peso` vai de 0 a 1.
 
 ```js
@@ -2741,8 +2847,21 @@ estados.sinal("acabou").ligar((estado, camada) => {});   // uma animação sem c
 estados.definir("ligada", false);              // o modelo fica para o guião
 ```
 
+O que muda conforme o alvo:
+
+| | `Modelo` | `SpriteAnimado2D` | `Animador` |
+|---|---|---|---|
+| Mistura por pesos | mistura poses | mostra a de maior peso | mistura os valores |
+| `fade` | sim | não se aplica | sim |
+| Estado sem `ciclo` | repete | vale o `repetir` da animação | vale o `ciclo` da animação |
+| Camadas | todas | só a primeira | só a primeira |
+
+- `ciclo` no estado manda sempre. `noFim` pede `ciclo: false` no estado.
+- Camadas a mais num sprite ou num `Animador` dão erro na consola. Usa outra árvore com outro `Animador`.
+- Com um `Animador`, o que o estado não mexe volta ao repouso. Deixa `inicial` do `Animador` vazio quando há árvore.
+
 - MCP: `oficina_cena_mudar` com `{op:"definir", no, props:{grafo}}`. Um grafo mal feito é recusado, com o sítio do erro. `oficina_verificar` diz as animações e os ossos que o modelo não tem.
-- Provas: `node testes/testar-estados.mjs` e `node testes/testar-estados-quadro.mjs`.
+- Provas: `node testes/testar-estados.mjs`, `testar-estados-quadro.mjs` e `testar-estados-2d.mjs`.
 
 ### Os ossos por cima da animação: pés, mão, cabeça e queda
 

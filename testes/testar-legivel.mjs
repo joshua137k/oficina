@@ -43,17 +43,19 @@ function testarRegras() {
     juntas: "const ab1 = 1; const ab2 = 2;",
     compridas: `const texto = "${"a".repeat(130)}";`,
     nomes: "const vc = 3;",
-    tipos: "function somar(primeiro, segundo) {\n  return primeiro + segundo;\n}",
-    campos: "class Porta {\n  pronto() {\n    this.aberta = true;\n  }\n}",
-    funcoes: `function grande() {\n${"  fazer();\n".repeat(61)}}`,
+    tipos: "/** Soma. */\nfunction somar(primeiro, segundo) {\n  return primeiro + segundo;\n}",
+    campos: "class Porta {\n  /** Abre. */\n  pronto() {\n    this.aberta = true;\n  }\n}",
+    funcoes: `/** Faz muito. */\nfunction grande() {\n${"  fazer();\n".repeat(61)}}`,
     ficheiro: "fazer();\n".repeat(501),
+    bloco: "function abrir() {\n  fazer();\n}",
+    dentro: "/** Abre. */\nfunction abrir() {\n  // abre a porta\n  fazer();\n}",
   };
   for (const [regra, codigo] of Object.entries(casos)) {
     const deu = regrasDe(cabeca + codigo);
     verifica(`apanha: ${regra}`, deu.join() === regra, deu);
   }
   const noConstrutor =
-    "class Porta {\n  constructor() {\n    /** @type {boolean} */\n    this.aberta = true;\n  }\n}";
+    "class Porta {\n  /** Cria a porta. */\n  constructor() {\n    /** @type {boolean} */\n    this.aberta = true;\n  }\n}";
   verifica(
     "o tipo do campo também pode estar no construtor",
     !regrasDe(cabeca + noConstrutor).length,
@@ -68,12 +70,31 @@ function testarRegras() {
     problemas(`${cabeca}fazer();\nconst vc = 3;`)[0].linhas.join() === "3",
   );
 
-  const comTipos = "/**\n * @param {number} dano\n */\nfunction levar(dano) {\n  return dano;\n}";
+  const comTipos =
+    "/**\n * Leva dano.\n * @param {number} dano\n */\nfunction levar(dano) {\n  return dano;\n}";
   verifica(
     "com os tipos escritos não se queixa",
     !regrasDe(cabeca + comTipos).length,
     regrasDe(cabeca + comTipos),
   );
+  const blocos = {
+    "um bloco só com etiquetas não explica": "/** @returns {number} */\nfunction um() {}",
+    "um comentário de linha não é um bloco": "// abre\nfunction abrir() {}",
+    "uma seta com nome também pede bloco": "const abrir = () => fazer();",
+    "um método também": "class Porta {\n  abrir() {}\n}",
+  };
+  for (const [nome, codigo] of Object.entries(blocos)) {
+    verifica(nome, regrasDe(cabeca + codigo).includes("bloco"), regrasDe(cabeca + codigo));
+  }
+  const limpos = {
+    "a função passada a outra não pede bloco": "lista.forEach((um) => fazer(um));",
+    "um tipo pode ficar dentro":
+      "/** Abre. */\nfunction abrir() {\n  const porta = /** @type {object} */ (achar());\n  return porta;\n}",
+    "um comentário fora das funções fica": "class Porta {\n  // as dobradiças\n  static lados = 2;\n}",
+  };
+  for (const [nome, codigo] of Object.entries(limpos)) {
+    verifica(nome, !regrasDe(cabeca + codigo).length, regrasDe(cabeca + codigo));
+  }
   verifica(
     "exportada também",
     !regrasDe(cabeca + comTipos.replace("function", "export function")).length,
@@ -132,15 +153,25 @@ async function testarSeparar() {
 
 async function testarExemplos() {
   console.log("\nO que damos como exemplo cumpre as regras");
-  const guioes = join(OFICINA, "programa/nucleo/modelos/jogo/guioes");
-  for (const nome of readdirSync(guioes)) {
-    const texto = readFileSync(join(guioes, nome), "utf8");
-    verifica(
-      `modelo ${nome}`,
-      !problemas(texto).length && (await arrumar(texto)) === texto,
-      problemas(texto),
-    );
+  for (const modelo of ["jogo", "jogo2d"]) {
+    const guioes = join(OFICINA, `programa/nucleo/modelos/${modelo}/guioes`);
+    for (const nome of readdirSync(guioes)) {
+      const texto = readFileSync(join(guioes, nome), "utf8");
+      verifica(
+        `modelo ${modelo}/${nome}`,
+        !problemas(texto).length && (await arrumar(texto)) === texto,
+        problemas(texto),
+      );
+    }
   }
+  const modelos = join(OFICINA, "programa/nucleo/modelos");
+  const semComentarios = readdirSync(modelos, { recursive: true })
+    .filter((nome) => /\.m?js$/.test(nome))
+    .filter((nome) => {
+      const regras = regrasDe(readFileSync(join(modelos, nome), "utf8"));
+      return regras.includes("bloco") || regras.includes("dentro");
+    });
+  verifica("todos os modelos explicam as funções", !semComentarios.length, semComentarios);
 
   const ferramenta = readFileSync(join(OFICINA, "programa/nucleo/legivel.mjs"), "utf8");
   verifica("a própria ferramenta", !problemas(ferramenta).length, problemas(ferramenta));

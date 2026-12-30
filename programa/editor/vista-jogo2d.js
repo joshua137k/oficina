@@ -1,14 +1,22 @@
 // A vista 2D para jogos com cenas (raiz No2D): usa o Desenho2D real do motor + grelha, gizmos e manipulação com o rato.
+import { CANTOS, anguloAndado, caixaDe, cantosDa, dentroDa, pontoDaCaixa } from "./vista-2d-caixas.js";
+import { PincelMapa2D } from "./pincel-mapa2d.js";
 
-const PEGAS = [
-  [-1, 1],
-  [1, 1],
-  [1, -1],
-  [-1, -1],
-];
+/** A quantos píxeis da caixa fica a pega de rodar. */
+const LONGE_DA_CAIXA = 22;
 
-/** ctx: { C, Desenho2D, arvore, nos, vista, cores, donoDe, encaixe(): boolean } */
-export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, donoDe, encaixe }) {
+/** ctx: { C, Desenho2D, arvore, nos, vista, cores, donoDe, encaixe(): boolean, antesDoArrasto(no, valores) } */
+export function criarVistaJogo2D({
+  C,
+  Desenho2D,
+  arvore,
+  nos,
+  vista,
+  cores,
+  donoDe,
+  encaixe,
+  antesDoArrasto,
+}) {
   const palco = document.createElement("div");
   palco.style.cssText =
     "position:fixed;inset:0;overflow:hidden;background:#101828;z-index:5;display:none";
@@ -85,40 +93,51 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     ];
   };
 
-  const caixaMundoDe = (n) => {
-    const m = n.mundo2d;
-    const [l, a] = n.caixa2d ? n.caixa2d() : [0.8, 0.8];
-    return {
-      x: m.x,
-      y: m.y,
-      l: Math.max(0.3, l * Math.abs(m.sx)),
-      a: Math.max(0.3, a * Math.abs(m.sy)),
-    };
+  /** Anda com a câmara se este ponto do mundo não se vir. */
+  const mostrar = (wx, wy) => {
+    const [ex, ey] = mundoParaEcra(wx, wy);
+    const dentro = ex > 0 && ey > 0 && ex < palco.clientWidth && ey < palco.clientHeight;
+    if (!dentro) Object.assign(garantirRender().camara, { x: wx, y: wy });
   };
+  const pincel = new PincelMapa2D({
+    C,
+    nos,
+    vista,
+    cores,
+    camara: { ecraParaMundo, mundoParaEcra, mostrar },
+  });
+
+  /** Onde se agarra uma caixa para a rodar, no ecrã, e o meio do lado de cima. */
+  const pegaDeRodar = (caixa) => {
+    const [bx, by] = mundoParaEcra(...pontoDaCaixa(caixa, 0, 1));
+    return [bx - caixa.seno * LONGE_DA_CAIXA, by - caixa.cosseno * LONGE_DA_CAIXA, bx, by];
+  };
+  /** Um filho de um pai espelhado roda ao contrário. */
+  const sentidoDe = (n) => ((n._pai2 && C.sentidoDaRotacao?.(n._pai2.mundo2d)) || 1);
 
   const limitesDe = (no) => {
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
+    const juntar = (n) => {
+      for (const [x, y] of cantosDa(caixaDe(n))) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+    };
     const ver = (n) => {
       if (n instanceof C.No2D && n !== raiz) {
-        const c = caixaMundoDe(n);
-        x0 = Math.min(x0, c.x - c.l / 2);
-        x1 = Math.max(x1, c.x + c.l / 2);
-        y0 = Math.min(y0, c.y - c.a / 2);
-        y1 = Math.max(y1, c.y + c.a / 2);
+        juntar(n);
       }
       for (const f of n.filhos ?? []) ver(f);
     };
     if (no === raiz) {
       for (const f of no.filhos ?? []) ver(f);
     } else if (no instanceof C.No2D) {
-      const c = caixaMundoDe(no);
-      x0 = c.x - c.l / 2;
-      x1 = c.x + c.l / 2;
-      y0 = c.y - c.a / 2;
-      y1 = c.y + c.a / 2;
+      juntar(no);
     }
     if (!Number.isFinite(x0)) return null;
     return [x0, y0, x1, y1];
@@ -130,13 +149,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     let melhorCamada = -Infinity;
     const ver = (n) => {
       if (n instanceof C.No2D && n !== raiz && n.visivelNoMundo) {
-        const c = caixaMundoDe(n);
-        if (
-          wx >= c.x - c.l / 2 &&
-          wx <= c.x + c.l / 2 &&
-          wy >= c.y - c.a / 2 &&
-          wy <= c.y + c.a / 2
-        ) {
+        if (dentroDa(caixaDe(n), wx, wy) && (n.temMosaicoEm?.(wx, wy) ?? true)) {
           const cam = n.mundo2d.camada;
           if (cam >= melhorCamada) {
             melhorCamada = cam;
@@ -155,18 +168,12 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     if (sel.length !== 1 || !render2d) return null;
     const n = nos.get(sel[0]);
     if (!n || !(n instanceof C.No2D) || n === raiz) return null;
-    const c = caixaMundoDe(n);
-    const pxPorMetro = (palco.clientHeight || 1) / render2d.camara.altura;
-    const [cx, cy] = mundoParaEcra(c.x, c.y);
-    const bw = c.l * pxPorMetro;
-    const bh = c.a * pxPorMetro;
-    // pega de rotação por cima do centro
-    const rotY = cy - bh / 2 - 22;
-    if (Math.hypot(ex - cx, ey - rotY) <= 9) return { tipo: "rodar", n };
+    const caixa = caixaDe(n);
+    const [rx, ry] = pegaDeRodar(caixa);
+    if (Math.hypot(ex - rx, ey - ry) <= 9) return { tipo: "rodar", n };
     // pegas de canto para escalar/redimensionar
-    for (const [sx, sy] of PEGAS) {
-      const px = cx + (sx * bw) / 2;
-      const py = cy - (sy * bh) / 2;
+    for (const [sx, sy] of CANTOS) {
+      const [px, py] = mundoParaEcra(...pontoDaCaixa(caixa, sx, sy));
       if (Math.hypot(ex - px, ey - py) <= 9) return { tipo: "escalar", n, sx, sy };
     }
     return null;
@@ -234,11 +241,11 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     // 2. gizmos dos nós 2D (câmara, luzes, colisores, seleção e pegas)
     const ver = (n) => {
       if (n instanceof C.No2D && n !== raiz) {
-        const c = caixaMundoDe(n);
+        const c = caixaDe(n);
         const [cx, cy] = mundoParaEcra(c.x, c.y);
         const bw = c.l * pxPorMetro;
         const bh = c.a * pxPorMetro;
-        const escolhido = sel.includes(n._id);
+        const escolhido = sel.includes(n._id) && n !== pincel.no;
 
         if (n instanceof C.Camara2D) {
           g.strokeStyle = escolhido ? cores.ativo : "rgba(255, 220, 110, 0.65)";
@@ -335,6 +342,19 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
           g.strokeStyle = escolhido ? cores.ativo : n instanceof C.Dialogo2D ? "#38bdf8" : "#fbbf24";
           g.lineWidth = escolhido ? 2 : 1.4;
           g.strokeRect(cx - 10, cy - 8, 20, 16);
+        } else if (n instanceof C.Navegacao2D) {
+          // o mapa em si desenha-o o nó; aqui fica a marca dele e a área, se foi marcada à mão
+          g.strokeStyle = escolhido ? cores.ativo : "#22c55e";
+          g.lineWidth = escolhido ? 2 : 1.4;
+          g.strokeRect(cx - 9, cy - 9, 18, 18);
+          const [larguraArea, alturaArea] = n.area;
+          if (larguraArea > 0 && alturaArea > 0) {
+            const lado = larguraArea * pxPorMetro;
+            const alto = alturaArea * pxPorMetro;
+            g.setLineDash([8, 5]);
+            g.strokeRect(cx - lado / 2, cy - alto / 2, lado, alto);
+            g.setLineDash([]);
+          }
         } else if (n instanceof C.Raio2D) {
           const m = n.mundo2d;
           const cos = Math.cos(m.rot);
@@ -483,16 +503,19 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
         if (escolhido) {
           g.strokeStyle = cores.sel;
           g.lineWidth = 2;
-          g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+          const cantos = cantosDa(c).map((canto) => mundoParaEcra(...canto));
+          g.beginPath();
+          cantos.forEach(([px, py], i) => (i === 0 ? g.moveTo(px, py) : g.lineTo(px, py)));
+          g.closePath();
+          g.stroke();
+          // o ponto à volta do qual roda
           g.fillStyle = cores.sel;
           g.beginPath();
           g.arc(cx, cy, 4, 0, Math.PI * 2);
           g.fill();
           if (sel.length === 1) {
             // pegas de canto
-            for (const [sx, sy] of PEGAS) {
-              const px = cx + (sx * bw) / 2;
-              const py = cy - (sy * bh) / 2;
+            for (const [px, py] of cantos) {
               g.fillStyle = "#ffffff";
               g.fillRect(px - 4, py - 4, 8, 8);
               g.strokeStyle = cores.sel;
@@ -500,16 +523,16 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
               g.strokeRect(px - 4, py - 4, 8, 8);
             }
             // pega de rotação
-            const rotY = cy - bh / 2 - 22;
+            const [rx, ry, bx, by] = pegaDeRodar(c);
             g.strokeStyle = cores.sel;
             g.lineWidth = 1.5;
             g.beginPath();
-            g.moveTo(cx, cy - bh / 2);
-            g.lineTo(cx, rotY + 5);
+            g.moveTo(bx, by);
+            g.lineTo(rx, ry);
             g.stroke();
             g.fillStyle = cores.ativo;
             g.beginPath();
-            g.arc(cx, rotY, 5, 0, Math.PI * 2);
+            g.arc(rx, ry, 5, 0, Math.PI * 2);
             g.fill();
             g.stroke();
           }
@@ -518,6 +541,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       for (const f of n.filhos ?? []) ver(f);
     };
     ver(raiz);
+    pincel.desenharMarcas(g);
   };
 
   // ---------- rato e teclado ----------
@@ -538,6 +562,12 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       return;
     }
     if (e.button !== 0) return;
+    if (pincel.no) {
+      gesto = { tipo: "pintar" };
+      tela.setPointerCapture(e.pointerId);
+      pincel.descer(ex, ey, e);
+      return;
+    }
 
     const pega = pegaEm(ex, ey);
     if (pega) {
@@ -549,7 +579,9 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
           n: pega.n,
           cx: m.x,
           cy: m.y,
-          angIni: Math.atan2(wy - m.y, wx - m.x),
+          angulo: Math.atan2(wy - m.y, wx - m.x),
+          andou: 0,
+          sentido: sentidoDe(pega.n),
           antes: pega.n.rot,
         };
       } else {
@@ -571,13 +603,14 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
 
     const alvo = emCima(ex, ey);
     if (!alvo) {
+      if (e.shiftKey) return;
       sel = [];
-      vista.ao.escolheu?.([]);
+      vista.ao.escolher?.(null, false);
       return;
     }
     if (!sel.includes(alvo._id)) {
       sel = e.shiftKey ? [...sel, alvo._id] : [alvo._id];
-      vista.ao.escolheu?.([...sel]);
+      vista.ao.escolher?.(alvo._id, e.shiftKey);
     }
     const lista = sel
       .map((id) => nos.get(id))
@@ -592,7 +625,9 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
           n: item.n,
           cx: item.antesMundo[0],
           cy: item.antesMundo[1],
-          angIni: Math.atan2(wy - item.antesMundo[1], wx - item.antesMundo[0]),
+          angulo: Math.atan2(wy - item.antesMundo[1], wx - item.antesMundo[0]),
+          andou: 0,
+          sentido: sentidoDe(item.n),
           antes: item.antesRot,
         };
       } else {
@@ -603,10 +638,15 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
   });
 
   tela.addEventListener("pointermove", (e) => {
-    if (!ativo || !gesto) return;
+    tela.style.cursor = ativo && pincel.no ? "crosshair" : "";
+    if (!ativo || !(gesto || pincel.no)) return;
     const r = tela.getBoundingClientRect();
     const ex = e.clientX - r.left;
     const ey = e.clientY - r.top;
+    if (!gesto || gesto.tipo === "pintar") {
+      pincel.mover(ex, ey, e);
+      return;
+    }
     if (gesto.tipo === "pan" || gesto.tipo === "pan-ou-menu") {
       if (Math.hypot(ex - gesto.ex, ey - gesto.ey) > 4) {
         gesto.moveu = true;
@@ -642,8 +682,10 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     }
     if (gesto.tipo === "rodar") {
       const [wx, wy] = ecraParaMundo(ex, ey);
-      const delta = ((Math.atan2(wy - gesto.cy, wx - gesto.cx) - gesto.angIni) * 180) / Math.PI;
-      let rot = gesto.antes + delta;
+      const angulo = Math.atan2(wy - gesto.cy, wx - gesto.cx);
+      gesto.andou += anguloAndado(gesto.angulo, angulo) * gesto.sentido;
+      gesto.angulo = angulo;
+      let rot = gesto.antes + (gesto.andou * 180) / Math.PI;
       if (encaixe()) rot = Math.round(rot / 15) * 15;
       else rot = +rot.toFixed(1);
       gesto.n.rot = rot;
@@ -667,7 +709,9 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
 
   const terminarGesto = (e) => {
     if (!gesto) return;
-    if (gesto.tipo === "pan-ou-menu" && !gesto.moveu) {
+    if (gesto.tipo === "pintar") {
+      pincel.acabar();
+    } else if (gesto.tipo === "pan-ou-menu" && !gesto.moveu) {
       const r = tela.getBoundingClientRect();
       const ex = e.clientX - r.left;
       const ey = e.clientY - r.top;
@@ -675,15 +719,19 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       const [wx, wy] = ecraParaMundo(ex, ey);
       vista.ao.menu?.(alvo ? alvo._id : null, ex, ey, [+wx.toFixed(3), +wy.toFixed(3)]);
     } else if (gesto.tipo === "mover") {
-      const mudancas = gesto.lista
-        .filter((i) => i.n.pos[0] !== i.antes[0] || i.n.pos[1] !== i.antes[1])
-        .map((i) => ({ id: i.n._id, props: { pos: [...i.n.pos] } }));
+      const mexidos = gesto.lista.filter(
+        (i) => i.n.pos[0] !== i.antes[0] || i.n.pos[1] !== i.antes[1],
+      );
+      for (const { n, antes } of mexidos) antesDoArrasto?.(n, { pos: antes });
+      const mudancas = mexidos.map(({ n }) => ({ id: n._id, props: { pos: [...n.pos] } }));
       if (mudancas.length) vista.ao.mudouProps?.(mudancas, "Mover");
     } else if (gesto.tipo === "rodar") {
+      antesDoArrasto?.(gesto.n, { rot: gesto.antes });
       if (gesto.n.rot !== gesto.antes)
         vista.ao.mudouProps?.([{ id: gesto.n._id, props: { rot: gesto.n.rot } }], "Rodar");
     } else if (gesto.tipo === "escalar") {
       const prop = gesto.temTamanho ? "tamanho" : "escala";
+      antesDoArrasto?.(gesto.n, { [prop]: gesto.antes });
       if (JSON.stringify(gesto.n[prop]) !== JSON.stringify(gesto.antes))
         vista.ao.mudouProps?.([{ id: gesto.n._id, props: { [prop]: [...gesto.n[prop]] } }], "Tamanho");
     }
@@ -696,6 +744,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
   };
   tela.addEventListener("pointerup", terminarGesto);
   tela.addEventListener("pointercancel", terminarGesto);
+  tela.addEventListener("pointerleave", () => pincel.sair());
   tela.addEventListener("contextmenu", (e) => e.preventDefault());
 
   tela.addEventListener(
@@ -720,7 +769,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       if (!algumFilho(no)) return;
     }
     if (no instanceof C.No2D) {
-      if (no.constructor.vivoNoEditor && typeof no.atualizar === "function") no.atualizar(dt);
+      // os que têm vida no editor (sprites, partículas) já andaram no passo da árvore
       if (typeof no.desenhar === "function") no.desenhar(dt, 1);
     }
     for (const f of no.filhos ?? []) desenharArvore2d(f, dt);
@@ -753,8 +802,15 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
     },
     escolher(ids) {
       sel = [...ids];
+      if (pincel.no && !sel.includes(pincel.no._id)) pincel.largar();
+    },
+    /** @param {{ id: any, ferramenta: string, letra: string } | null} escolha Pintar um Mapa2D. null larga o pincel. */
+    pincelDoMapa(escolha) {
+      pincel.ligar(escolha);
+      if (!escolha) tela.style.cursor = "";
     },
     ferramenta(f) {
+      pincel.largar();
       ferramenta = f;
     },
     isolar(ids) {
@@ -826,6 +882,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
         espaco = e.type === "keydown";
         return true;
       }
+      if (pincel.tecla(e)) return true;
       if (e.type === "keydown" && /^Arrow/.test(e.code) && sel.length) {
         const passo = e.shiftKey ? 1 : 0.1;
         const dx = e.code === "ArrowRight" ? passo : e.code === "ArrowLeft" ? -passo : 0;
@@ -834,6 +891,7 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
         for (const id of sel) {
           const n = nos.get(id);
           if (!(n instanceof C.No2D) || n === raiz) continue;
+          antesDoArrasto?.(n, { pos: [...n.pos] });
           n.pos[0] = +(n.pos[0] + dx).toFixed(3);
           n.pos[1] = +(n.pos[1] + dy).toFixed(3);
           mudancas.push({ id: n._id, props: { pos: [...n.pos] } });
@@ -874,8 +932,10 @@ export function criarVistaJogo2D({ C, Desenho2D, arvore, nos, vista, cores, dono
       }
       aplicarCamaraDaCena();
       render2d.efeito = null;
+      pincel.acertar();
       render2d.comecar(tempo);
       desenharArvore2d(raiz, dt);
+      pincel.desenharPrevia(render2d);
       render2d.apresentar();
       desenharSobreposicao();
     },

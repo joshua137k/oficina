@@ -1,10 +1,12 @@
 // Mapa de mosaicos escrito em texto: cada letra é um mosaico. A primeira linha é o topo.
+import { pecaDeBorda } from "./mosaicos.js";
 
 export class Mapa {
   /**
    * new Mapa({ linhas: ["....o..", "..###..", "#######"], tamanho: 1,
    *            mosaicos: { "#": { textura, quadro, solido: true, sombra: true, cor } } })
    * O canto de baixo à esquerda fica em (0, 0). Letras sem mosaico servem de marcas: mapa.marcas("o").
+   * Um mosaico com bordas automáticas tem «pecas» (4 × 4 quadros) e «terreno» em vez de «quadro»: ver mosaicos.js.
    */
   constructor({ linhas, mosaicos, tamanho = 1 }) {
     this.linhas = linhas;
@@ -23,6 +25,26 @@ export class Mapa {
   }
   centro(c, f) {
     return [(c + 0.5) * this.tamanho, (f + 0.5) * this.tamanho];
+  }
+
+  /**
+   * O recorte da imagem para um mosaico posto nesta casa. Com bordas automáticas, depende dos quatro vizinhos.
+   * @param {object} mosaico
+   * @param {number} c
+   * @param {number} f
+   * @returns {number[] | undefined}
+   */
+  quadroDe(mosaico, c, f) {
+    if (!mosaico.pecas) return mosaico.quadro;
+    const liga = (coluna, fila) =>
+      this.mosaicos[this._letra(coluna, fila)]?.terreno === mosaico.terreno;
+    const [coluna, linha] = pecaDeBorda({
+      cima: liga(c, f + 1),
+      direita: liga(c + 1, f),
+      baixo: liga(c, f - 1),
+      esquerda: liga(c - 1, f),
+    });
+    return mosaico.pecas[linha][coluna];
   }
 
   /** Centros de todas as casas com esta letra. */
@@ -102,7 +124,7 @@ export class Mapa {
         const m = this.mosaicos[this._letra(k, f)];
         if (m)
           desenho.sprite(m.textura ?? desenho.branco, (k + 0.5) * t, (f + 0.5) * t, t, t, {
-            quadro: m.quadro,
+            quadro: this.quadroDe(m, k, f),
             cor: m.cor,
             camada,
           });

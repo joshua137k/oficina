@@ -10,18 +10,21 @@ import { lingua } from "../core/lingua.js";
 import { criarGuardados } from "../extras/guardar.js";
 import { interfaceDaArvore } from "./interface.js";
 import { Ar } from "./ar.js";
+import { largarSemUso } from "./largar.js";
 import { avisarMaterial, ficheirosDoMaterial } from "./visuais.js";
 
 export { Biblioteca, GRUPOS_DE_TIPOS, juntarCena, registarTipo, TIPOS } from "./cenas.js";
 export { seguirMontado } from "./mudancas.js";
 export { esquemaDoGuiao, Guiao } from "./guiao.js";
 export { esquemaDe, No3D, NoCena, P, sinaisDe } from "./no3d.js";
-export { No2D, render2dDe } from "./no2d.js";
+export { No2D, ancoraNoMundo, render2dDe, sentidoDaRotacao } from "./no2d.js";
 export { Camara2D, Forma2D, Luz2D, LuzDirecional2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+export { comMosaico, letrasDoMapa } from "../r2d/mosaicos.js";
 export { SpriteAnimado2D } from "./sprite2d-animado.js";
 export { Ambiente2D, Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
 export { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
 export { Dialogo2D } from "./dialogo2d.js";
+export { Navegacao2D } from "./navegacao2d.js";
 export {
   Area2D,
   CorpoAnimado2D,
@@ -97,6 +100,8 @@ export class ArvoreDeCenas extends Arvore {
     /** Quem reparte o ecrã entre as câmaras com «jogador». arvore.dividido.camaras: as que estão no ecrã (vazia com um ecrã só). */
     this.dividido = new EcraDividido(this);
     this.cenas = new Biblioteca(jogo.recursos, base);
+    /** Ao trocar de cena, tira da memória o que a nova já não usa. Vem de «largarRecursos» no projeto.json. */
+    this.largarRecursos = false;
     // os nós leem os ficheiros do projeto pelo nome: jogo.recursos.get("modelos/casa.glb")
     this.jogo = Object.create(jogo, { recursos: { value: this.cenas }, original: { value: jogo } });
     this._depois = [];
@@ -172,6 +177,15 @@ export class ArvoreDeCenas extends Arvore {
       this._acabar();
     }
     return pronto;
+  }
+  /** Tira da memória o que já ninguém usa. @returns {{ ficheiros: number, cenas: number, guioes: number }} */
+  largarSemUso() {
+    return largarSemUso(this);
+  }
+  _varrer() {
+    // primeiro os ficheiros: assim a placa já não os encontra em uso
+    if (this.largarRecursos) this.largarSemUso();
+    super._varrer();
   }
   async recomecar() {
     return this.irPara(this.cena.cena);
@@ -269,6 +283,7 @@ export class ArvoreDeCenas extends Arvore {
       nos,
       grupos,
       animacoes: this._tweens.length,
+      ficheiros: this.cenas._valores.size,
       luzes: r?.luzes?.size ?? 0,
       modelos: r?._modelos?.size ?? 0,
       objetosQueSeguem: r?._seguem?.size ?? 0,
@@ -336,6 +351,7 @@ export const PROJETO = {
   resolucao: 1.5,
   limiteFps: 60,
   texturasNoTelemovel: 1024,
+  largarRecursos: false,
   fisica: "jogo",
   orcamento: { triangulos: 300000, chamadas: 150, memoriaMb: 256, msCpu: 16.6 },
   toque: { alavanca: true, botoes: [{ nome: "saltar", icone: "saltar" }] },
@@ -390,6 +406,7 @@ export async function correrProjeto({
     await porLinguas(dados.linguas, base).catch((e) => console.error(e));
   const arvore = new ArvoreDeCenas(jogo).ligarAo(jogo);
   jogo.arvore = arvore;
+  arvore.largarRecursos = dados.largarRecursos === true;
   window.__arvore = arvore; // para os testes automáticos
   // no aparelho do jogador, um ficheiro ou um guião em falta não pode impedir a cena de abrir
   if (!jogo.desenvolvimento)

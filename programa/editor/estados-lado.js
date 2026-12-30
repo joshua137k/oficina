@@ -17,7 +17,9 @@ const TIPOS_DE_VALOR = [
  * @property {object} grafo
  * @property {object} camada A que se vê.
  * @property {number} qualCamada
- * @property {string[]} animacoes As do modelo.
+ * @property {string[]} animacoes As do alvo: um Modelo, um SpriteAnimado2D ou um Animador.
+ * @property {Record<string, boolean>} repetem As que dizem elas próprias se repetem. As de um Modelo não dizem.
+ * @property {string | null} alvo O tipo do que a árvore anima.
  * @property {string[]} ossos Os do modelo.
  * @property {Record<string, string>} doPersonagem Os valores que a árvore sabe sozinha.
  * @property {boolean} aProvar
@@ -133,7 +135,7 @@ const soNumeros = (contexto) =>
  * @param {string} nome
  */
 function camposDaMistura(contexto, estado, nome) {
-  const { animacoes, mandar } = contexto;
+  const { alvo, animacoes, mandar } = contexto;
   const noPlano = Array.isArray(estado.mistura);
   const mudar = (dito, fn) => mandar.mudar(dito, (_, camada) => fn(camada.estados[nome]));
   const valores = [estado.mistura].flat().map((valor, i) =>
@@ -174,23 +176,30 @@ function camposDaMistura(contexto, estado, nome) {
     linha(noPlano ? "Valores" : "Valor", valores),
     el("ul.pontos", pontos),
     botao("Animação", juntar, { icone: "mais", classe: "cheio" }),
-  ];
+    alvo === "SpriteAnimado2D" && el("p.fraco", "Um sprite mostra a animação que estiver mais perto."),
+  ].filter(Boolean);
 }
 
 /** @param {Contexto} contexto @param {object} estado @param {string} nome */
-function camposDaAnimacao({ animacoes, mandar }, estado, nome) {
+function camposDaAnimacao({ animacoes, repetem, mandar }, estado, nome) {
   const mudar = (dito, fn) => mandar.mudar(dito, (_, camada) => fn(camada.estados[nome]));
   return [
     linha(
       "Animação",
       escolha("Animação", estado.anim ?? "", comAtual(animacoes, estado.anim), (anim) =>
-        mudar("Animação do estado", (dele) => (dele.anim = anim)),
+        mudar("Animação do estado", (dele) => {
+          dele.anim = anim;
+          // cada animação sabe se repete: o que se tinha dito para a outra já não serve
+          if (repetem[anim] === false) dele.ciclo = false;
+          else if (anim in repetem) delete dele.ciclo;
+        }),
       ),
     ),
-    sim("Repete", estado.ciclo !== false, (repete) =>
+    sim("Repete", estado.ciclo ?? repetem[estado.anim] ?? true, (repete) =>
       mudar("Repetir", (dele) => {
-        if (repete) delete dele.ciclo;
-        else dele.ciclo = false;
+        if (!repete) dele.ciclo = false;
+        else if (repetem[estado.anim] === false) dele.ciclo = true;
+        else delete dele.ciclo;
       }),
     ),
   ];

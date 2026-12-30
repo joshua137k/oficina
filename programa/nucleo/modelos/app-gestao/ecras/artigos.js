@@ -40,7 +40,11 @@ function semArtigos(navegacao) {
   );
 }
 
-/** @param {import("../pecas/navegacao.js").Navegacao} navegacao */
+/**
+ * O ecrã da lista de artigos, com procura e exportação.
+ *
+ * @param {import("../pecas/navegacao.js").Navegacao} navegacao
+ */
 export async function desenharArtigos(navegacao) {
   const artigos = await lerArtigos();
   const titulo = "Artigos";

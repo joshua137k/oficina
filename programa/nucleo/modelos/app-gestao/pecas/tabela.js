@@ -27,6 +27,7 @@ function comparador(sentido) {
 
 export class Tabela {
   /**
+   * Monta uma tabela com procura, ordenação e linhas que se abrem.
    * @param {{
    *   titulo: string, colunas: Coluna[], ordem?: string, vazia?: string,
    *   aoAbrir?: (linha: object) => void
@@ -63,7 +64,11 @@ export class Tabela {
     new ResizeObserver(() => this.desenhar()).observe(this.elemento);
   }
 
-  /** @param {Coluna} coluna */
+  /**
+   * Faz o cabeçalho de uma coluna, que ordena quando se carrega.
+   *
+   * @param {Coluna} coluna
+   */
   cabecalho({ campo, titulo }) {
     const ordenar = () => {
       this.ordem = this.ordem === campo ? "-" + campo : campo;
@@ -73,7 +78,11 @@ export class Tabela {
     return criar("th", { scope: "col" }, botao);
   }
 
-  /** @param {object[]} dados */
+  /**
+   * Recebe os dados e desenha-os.
+   *
+   * @param {object[]} dados
+   */
   porLinhas(dados) {
     this.dados = dados;
     this.colunas.forEach(({ campo }, i) => {
@@ -90,7 +99,11 @@ export class Tabela {
     this.arrumar();
   }
 
-  /** @param {Coluna} coluna @param {object} linha */
+  /**
+   * O texto de uma célula.
+   *
+   * @param {Coluna} coluna @param {object} linha
+   */
   escrever({ campo, mostrar }, linha) {
     const valor = linha[campo];
     if (mostrar) return mostrar(valor, linha);
@@ -98,6 +111,7 @@ export class Tabela {
     return String(valor ?? "");
   }
 
+  /** Filtra e ordena as linhas, e desenha-as. */
   arrumar() {
     const palavras = simplificar(this.filtro).split(/\s+/).filter(Boolean);
     const passa = (linha) => {
@@ -137,7 +151,11 @@ export class Tabela {
     this.medir();
   }
 
-  /** @param {object} linha @param {number} lugar */
+  /**
+   * Faz uma linha da tabela.
+   *
+   * @param {object} linha @param {number} lugar
+   */
   linha(linha, lugar) {
     const abrir = (evento) => {
       evento.preventDefault();
@@ -159,7 +177,11 @@ export class Tabela {
     return elemento;
   }
 
-  /** @param {number} linhas Quantas ficam por desenhar aqui. */
+  /**
+   * Uma linha vazia que ocupa o lugar das que não se desenharam.
+   *
+   * @param {number} linhas Quantas ficam por desenhar aqui.
+   */
   espaco(linhas) {
     const elemento = criar("tr.espaco", { "aria-hidden": "true" });
     elemento.style.height = linhas * this.altura + "px";

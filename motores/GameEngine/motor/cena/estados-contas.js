@@ -1,14 +1,19 @@
 // As contas da árvore de animação: as condições das passagens, os pesos das misturas e a troca de estados.
 // Não toca em modelos nem na página: serve ao jogo, ao editor e ao MCP.
 
-/** O que a árvore já sabe sozinha, se estiver num Personagem. */
+/** O que a árvore já sabe sozinha, se estiver num Personagem ou num Personagem2D. */
 export const DO_PERSONAGEM = {
-  velocidade: "A quantos metros por segundo anda, sem contar subir e descer.",
-  frente: "O mesmo, só para a frente. Negativo: anda para trás.",
-  lado: "O mesmo, só para a direita. Negativo: para a esquerda.",
-  sobe: "A quantos metros por segundo sobe. Negativo: cai.",
-  noChao: "Tem os pés no chão?",
-  trepa: "Está numa escada?",
+  velocidade: "A quantos metros por segundo anda, sem contar subir e descer. Nunca é negativo.",
+  frente:
+    "O mesmo, só para a frente. Negativo: anda para trás. " +
+    "Num Personagem2D de plataformas, a frente é para onde está virado (negativo: derrapa ou recua). " +
+    "Visto de cima é o eixo Y: positivo anda para cima no ecrã, negativo para baixo.",
+  lado:
+    "O mesmo, só para a direita. Negativo: para a esquerda. " +
+    "Num Personagem2D é sempre o eixo X do ecrã, esteja virado para onde estiver.",
+  sobe: "A quantos metros por segundo sobe. Negativo: cai. Num Personagem2D visto de cima é sempre 0.",
+  noChao: "Tem os pés no chão? Num Personagem2D visto de cima é sempre sim.",
+  trepa: "Está numa escada? Num Personagem2D é o guião que o diz, com aTrepar.",
 };
 
 /** Um gatilho por usar apaga-se ao fim destes segundos: um ataque pedido no ar não sai muito depois. */

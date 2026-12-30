@@ -237,6 +237,7 @@ export const ICONE_DE_TIPO = {
   Raio2D: "raio",
   Projetil2D: "projetil",
   Som2D: "som",
+  Navegacao2D: "navegacao",
   Gerador: "gerador",
   Malha: "malha",
   Modelo: "modelo",

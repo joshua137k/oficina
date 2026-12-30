@@ -4,6 +4,7 @@ const vazio = document.querySelector("#vazio");
 const form = document.querySelector("#novo");
 let notas = JSON.parse(localStorage.getItem("notas") ?? "[]");
 
+/** Grava as notas e desenha a lista outra vez, com um botão para tirar cada uma. */
 function mostrar() {
   localStorage.setItem("notas", JSON.stringify(notas));
   vazio.hidden = notas.length > 0;

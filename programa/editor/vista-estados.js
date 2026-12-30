@@ -11,20 +11,38 @@
 /**
  * @param {object} saber
  * @param {(id: number) => object | undefined} saber.obter O nó da cena com este número.
- * @param {(no: object) => void} saber.refazerModelo
+ * @param {(no: object) => void} saber.refazerModelo Volta a montar o nó, como a cena o tem.
  * @param {(onde: (string | null)[] | null) => void} saber.avisar Os estados de agora, por camada. null: acabou.
  */
 export function provaDeEstados({ obter, refazerModelo, avisar }) {
   /** @type {Prova | null} */
   let prova = null;
 
+  /**
+   * Os nós que as pistas «clip» de um Animador puseram a tocar.
+   * @param {object} animador
+   * @returns {Set<object>}
+   */
+  function tocadosPor(animador) {
+    const pistas = Object.values(animador.animacoes).flatMap((animacao) => animacao.pistas ?? []);
+    const clips = pistas.filter(({ tipo }) => tipo === "clip");
+    return new Set(clips.map(({ no }) => animador.obter(no)).filter(Boolean));
+  }
+
+  /** O alvo volta a ser o que a cena diz. @param {object} alvo Um Modelo, um SpriteAnimado2D ou um Animador. */
+  function repor(alvo) {
+    if (!alvo.reporRepouso) return refazerModelo(alvo);
+    alvo.reporRepouso();
+    tocadosPor(alvo).forEach(refazerModelo);
+  }
+
   function parar() {
     if (!prova) return;
     const no = obter(prova.id);
     prova = null;
-    const modelo = no?.alvo;
+    const alvo = no?._comecada ? no._dono : null;
     no?._largar();
-    if (modelo?.modelo) refazerModelo(modelo);
+    if (alvo?.arvore) repor(alvo);
     avisar(null);
   }
 
@@ -52,6 +70,8 @@ export function provaDeEstados({ obter, refazerModelo, avisar }) {
       prova.dos = no._valores;
       Object.entries(prova.valores).forEach(([nome, valor]) => porValor(nome, valor));
     }
+    const animador = no._comecada && no._dono.reporRepouso ? no._dono : null;
+    if (animador?.aTocar) animador._avancar(dt); // no editor os animadores não andam sozinhos
     no.passar(dt, { lerPersonagem: false });
     const onde = no.estados;
     const dito = JSON.stringify(onde);
@@ -65,5 +85,16 @@ export function provaDeEstados({ obter, refazerModelo, avisar }) {
     if (prova) obter(prova.id)?.ir(estado, { camada });
   }
 
-  return { comecar, parar, porValor, passar, ir };
+  /**
+   * A cena mudou durante a experiência. O valor novo é o que fica quando ela acabar.
+   * @param {object} no
+   * @param {string} prop
+   * @param {unknown} valor
+   */
+  function mudouNaCena(no, prop, valor) {
+    const arvore = prova && obter(prova.id);
+    if (arvore?._comecada) arvore._dono.acertarRepouso?.(no, prop, valor);
+  }
+
+  return { comecar, parar, porValor, passar, ir, mudouNaCena };
 }

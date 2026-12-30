@@ -14,7 +14,11 @@ import {
 
 /** @typedef {import("../pecas/navegacao.js").Navegacao} Navegacao */
 
-/** @param {string[]} categorias @returns {import("../pecas/formulario.js").Campo[]} */
+/**
+ * Os campos do formulário de um artigo, com as categorias já usadas como sugestões.
+ *
+ * @param {string[]} categorias @returns {import("../pecas/formulario.js").Campo[]}
+ */
 const camposDoArtigo = (categorias) => [
   { nome: "nome", rotulo: "Nome", obrigatorio: true, maxLetras: 120, largo: true },
   { nome: "referencia", rotulo: "Referência", obrigatorio: true, maxLetras: 40 },
@@ -29,6 +33,7 @@ const camposDoArtigo = (categorias) => [
   },
 ];
 
+/** O topo do ecrã: a ligação para voltar e o título. */
 const cabeca = (texto) =>
   criar(
     "header.cabeca",
@@ -36,7 +41,11 @@ const cabeca = (texto) =>
     criar("div", {}, criar("a.voltar", { href: "#/artigos" }, "Artigos"), criar("h1", {}, texto)),
   );
 
-/** @param {Navegacao} navegacao */
+/**
+ * O ecrã para criar um artigo novo.
+ *
+ * @param {Navegacao} navegacao
+ */
 export async function desenharArtigoNovo(navegacao) {
   const formulario = new Formulario({
     campos: camposDoArtigo(await lerCategorias()),
@@ -90,7 +99,11 @@ function painelDoStock(artigo, navegacao) {
   return { elemento, formulario };
 }
 
-/** @param {number} id */
+/**
+ * A tabela com as entradas e saídas de um artigo.
+ *
+ * @param {number} id
+ */
 async function historico(id) {
   const tabela = new Tabela({
     titulo: "Movimentos deste artigo",
@@ -108,7 +121,11 @@ async function historico(id) {
 /** «+5» ou «−3». @param {number} quantos */
 export const comSinal = (quantos) => (quantos > 0 ? "+" : "−") + escreverNumero(Math.abs(quantos));
 
-/** @param {Navegacao} navegacao @param {{ id: string }} partes */
+/**
+ * O ecrã de um artigo: os dados, as entradas e saídas e o botão de arquivar.
+ *
+ * @param {Navegacao} navegacao @param {{ id: string }} partes
+ */
 export async function desenharArtigo(navegacao, { id }) {
   const artigo = await lerArtigo(Number(id));
   if (!artigo) {

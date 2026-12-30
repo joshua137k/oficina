@@ -14,13 +14,13 @@ export default class Moeda extends Guiao {
   /** @type {number} Segundos de vida. Começa ao acaso, para as moedas não flutuarem todas a par. */
   tempo = Math.random() * 6;
 
-  // Corre uma vez, quando a moeda entra na cena.
+  /** Corre uma vez, quando a moeda entra na cena: guarda a altura e liga o toque. */
   pronto() {
     this.alturaBase = this.no.y;
     this.ligar("entrou", (quem) => this.tocada(quem));
   }
 
-  // Corre 60 vezes por segundo.
+  /** Roda a moeda e fá-la flutuar, 60 vezes por segundo. */
   atualizar(dt) {
     this.tempo += dt;
     this.no.rot[1] += this.voltas * dt;

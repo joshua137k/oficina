@@ -1,4 +1,4 @@
-// Uma árvore de animação já feita, a partir dos nomes das animações do modelo: parado, andar, correr, saltar e trepar.
+// Uma árvore de animação já feita, a partir dos nomes das animações: parado, andar, correr, saltar e trepar.
 
 /** Como se costumam chamar as animações, em português e em inglês. */
 const NOMES = {
@@ -10,9 +10,9 @@ const NOMES = {
 };
 
 /**
- * A animação de um modelo que serve para uma coisa.
+ * A animação que serve para uma coisa.
  * @param {"parado" | "andar" | "correr" | "saltar" | "trepar"} qual
- * @param {string[]} animacoes As que o modelo tem.
+ * @param {string[]} animacoes As que há.
  * @returns {string | null}
  */
 export const acharAnimacao = (qual, animacoes) =>
@@ -20,9 +20,9 @@ export const acharAnimacao = (qual, animacoes) =>
 
 /**
  * Um grafo que já anda, salta e trepa com as animações que houver.
- * @param {string[]} animacoes As que o modelo tem.
+ * @param {string[]} animacoes As que há.
  * @param {{ velocidade?: number, corrida?: number }} [passo] Metros por segundo a andar, e quantas vezes mais a correr.
- * @returns {object | null} null se o modelo não tem animações.
+ * @returns {object | null} null se não há animações.
  */
 export function grafoPronto(animacoes, { velocidade = 3.2, corrida = 1.7 } = {}) {
   if (!animacoes.length) return null;

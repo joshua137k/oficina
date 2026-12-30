@@ -1,13 +1,14 @@
 // Nós visuais 2D: Sprite2D, Forma2D, Camara2D, Luz2D, LuzDirecional2D e Mapa2D.
 import { cor as lerCor } from "../core/mat.js";
 import { Mapa } from "../r2d/mapa.js";
+import { lerMapaDeCores, lerMosaicos, mosaicosDaImagem } from "../r2d/mosaicos.js";
 import {
   ajustarForcaNormais,
   gerarNormaisDeImagem,
   gerarNormaisForma2D,
 } from "../r2d/normais2d.js";
 import { P } from "./no3d.js";
-import { No2D, render2dDe } from "./no2d.js";
+import { No2D, ancoraNoMundo, render2dDe } from "./no2d.js";
 
 /** Cache de texturas WebGL2 por (Desenho2D, imagem, normais, filtro, repetir, normaisAuto, forcaNormais). */
 export function textura2dDe(
@@ -60,16 +61,6 @@ export function texturaForma2dDe(render, forma = "retangulo", forcaNormais = 1) 
 }
 
 const LA = ["L", "A"];
-
-/** Interpreta "c:#rrggbb, =:#112233" num mapa de cores por carácter. */
-function lerMapaDeCores(texto) {
-  const mapa = {};
-  for (const parte of String(texto ?? "").split(/[,;\n]+/)) {
-    const m = /^\s*(.)\s*[:=]\s*(#[0-9a-f]{6})\s*$/i.exec(parte);
-    if (m) mapa[m[1]] = m[2].toLowerCase();
-  }
-  return mapa;
-}
 
 /** Sprite 2D com textura, repetição (tiling), recorte de folha, mapa de normais e sombra opcional. */
 export class Sprite2D extends No2D {
@@ -195,7 +186,7 @@ export class Sprite2D extends No2D {
       cor: this.cor,
       alfa: this.alfa,
       espelhar: esp,
-      ancora: this.ancora,
+      ancora: ancoraNoMundo(m, this.ancora),
       camada: m.camada,
       semLuz: this.semLuz,
     });
@@ -632,11 +623,11 @@ export class LuzDirecional2D extends No2D {
   }
 }
 
-/** Mapa de mosaicos 2D (TileMapLayer) escrito em texto, com paleta de cores por carácter, colisão e sombras automáticas. */
+/** Mapa de mosaicos 2D (TileMapLayer) escrito em texto, com tileset ou cores por letra, colisão e sombras automáticas. */
 export class Mapa2D extends No2D {
   static marca = "terreno";
   static descricao =
-    "Mapa de mosaicos 2D (TileMap) escrito em texto, com cores por carácter, marcas (marcas('P')), colisão e sombras automáticas.";
+    "Mapa de mosaicos 2D (TileMap): escreve-se em texto ou pinta-se no editor. Tileset com bordas automáticas (autotile) ou cores por letra, marcas (marcas('P')), colisão e sombras.";
   static props = {
     linhas: P.texto("############\n#..........#\n#....##....#\n############", {
       linhas: 6,
@@ -658,11 +649,48 @@ export class Mapa2D extends No2D {
       rotulo: "Cores por letra",
       dica: "Opcional: #:#475569, =:#ca8a04, ~:#0ea5e9",
     }),
-    textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Mapa", rotulo: "Textura" }),
+    textura: P.recurso(".png,.jpg,.jpeg,.webp", {
+      grupo: "Mapa",
+      rotulo: "Textura",
+      dica: "Uma imagem igual em todos os blocos, tingida pela cor. Para blocos diferentes usa o tileset.",
+    }),
+    pixelado: P.sim(false, { grupo: "Mapa", rotulo: "Pixel art (nearest)" }),
+    tileset: P.recurso(".png,.jpg,.jpeg,.webp", {
+      grupo: "Tileset",
+      rotulo: "Imagem",
+      dica: "Uma imagem com todos os mosaicos em grelha, do mesmo tamanho e sem espaços entre eles.",
+    }),
+    grelha: P.vetor([4, 4], {
+      eixos: ["C", "L"],
+      min: 1,
+      max: 256,
+      passo: 1,
+      grupo: "Tileset",
+      rotulo: "Colunas e linhas",
+      dica: "Quantos mosaicos a imagem tem de lado e de alto.",
+      menos: { tileset: [""] },
+    }),
+    mosaicos: P.texto("", {
+      linhas: 4,
+      formato: "mosaicos",
+      grupo: "Tileset",
+      rotulo: "Mosaico de cada letra",
+      menos: { tileset: [""] },
+      dica:
+        "Uma letra por linha, com a coluna e a linha do mosaico na imagem, a contar de 0 do canto de cima à esquerda: «=: 4,0». " +
+        "Com «auto» («#: auto 0,0») é um bloco de 4 × 4 peças que começa aí, e a borda escolhe-se pelos quatro vizinhos. " +
+        "Colunas do bloco: borda esquerda, meio, borda direita, e a peça sem vizinho dos lados. " +
+        "Linhas do bloco: borda de cima, meio, borda de baixo, e a peça sem vizinho em cima nem em baixo. " +
+        "Assim, 0,0 é o canto de cima à esquerda, 1,1 é o miolo e 3,3 é um bloco sozinho. " +
+        "Letras com o mesmo bloco ligam-se. Fora do mapa conta como vazio. " +
+        "Uma letra com mosaico vê-se sempre; a cor só a tinge se estiver em «Cores por letra».",
+    }),
     normais: P.recurso(".png,.jpg,.jpeg,.webp", {
       grupo: "Normais",
       rotulo: "Mapa de normais",
-      dica: "Mapa de normais opcional dos blocos para reagir a Luz2D e LuzDirecional2D.",
+      dica:
+        "Mapa de normais opcional dos blocos para reagir a Luz2D e LuzDirecional2D. " +
+        "Com um tileset, é o mapa dele: a mesma grelha, com as peças nos mesmos sítios.",
     }),
     normaisAuto: P.opcao("nenhum", ["nenhum", "relevo", "arredondado"], {
       grupo: "Normais",
@@ -679,7 +707,7 @@ export class Mapa2D extends No2D {
     semLuz: P.sim(false, { grupo: "Mapa", rotulo: "Sem luz" }),
   };
   static recursos(p) {
-    return [p.textura, p.normais].filter(Boolean);
+    return [p.textura, p.tileset, p.normais].filter(Boolean);
   }
 
   construir() {
@@ -690,41 +718,7 @@ export class Mapa2D extends No2D {
       .split("\n")
       .filter((l) => l.length > 0);
     if (!linhas.length) return;
-    const r = render2dDe(this);
-    const rec = this.jogo?.recursos;
-    const img = this.textura && rec?.tem(this.textura) ? rec.get(this.textura) : null;
-    const norm = this.normais && rec?.tem(this.normais) ? rec.get(this.normais) : null;
-    let tex = null;
-    if (r) {
-      if (img) {
-        tex = textura2dDe(r, img, norm, "linear", false, {
-          normaisAuto: this.normaisAuto,
-          forcaNormais: this.forcaNormais,
-        });
-      } else if (norm) {
-        tex = textura2dDe(r, norm, norm, "linear", false, { forcaNormais: this.forcaNormais });
-        tex = { t: r.branco.t, n: tex.n, largura: 1, altura: 1 };
-      } else if (this.normaisAuto !== "nenhum") {
-        tex = texturaForma2dDe(r, "retangulo", this.forcaNormais);
-      }
-    }
-    const solidos = new Set([...String(this.solido ?? "")]);
-    const sombras = new Set([...String(this.sombra ?? "")]);
-    const visiveis = new Set([...solidos, ...sombras, ...String(this.decoracao ?? "")]);
-    const paleta = lerMapaDeCores(this.cores);
-    const mosaicos = {};
-    for (const linha of linhas) {
-      for (const ch of linha) {
-        if (!visiveis.has(ch) || mosaicos[ch]) continue;
-        mosaicos[ch] = {
-          textura: tex,
-          cor: paleta[ch] ?? this.cor,
-          solido: solidos.has(ch),
-          sombra: sombras.has(ch),
-        };
-      }
-    }
-    this._mapa = new Mapa({ linhas, mosaicos, tamanho: this.tamanho });
+    this._mapa = new Mapa({ linhas, mosaicos: this._mosaicos(), tamanho: this.tamanho });
     if (!this.editor && this.jogo?.fisica && !this.jogo.fisica.d3) {
       const m = this.mundo2d;
       this._corpos = this._mapa._solidos.map((b) =>
@@ -736,6 +730,60 @@ export class Mapa2D extends No2D {
         }),
       );
     }
+  }
+
+  /** A imagem de uma propriedade, se já estiver lida. @param {string} nome */
+  _imagem(nome) {
+    const recursos = this.jogo?.recursos;
+    return this[nome] && recursos?.tem(this[nome]) ? recursos.get(this[nome]) : null;
+  }
+
+  _texturaDe(render, imagem, normais) {
+    const { normaisAuto, forcaNormais } = this;
+    const filtro = this.pixelado ? "nearest" : "linear";
+    return textura2dDe(render, imagem, normais, filtro, false, { normaisAuto, forcaNormais });
+  }
+
+  /** A textura igual em todos os blocos sem mosaico próprio, ou null (só cor). */
+  _texturaDosBlocos(render) {
+    const imagem = this._imagem("textura");
+    const normais = this._imagem("tileset") ? null : this._imagem("normais"); // com tileset, são dele
+    if (imagem) return this._texturaDe(render, imagem, normais);
+    if (normais) {
+      const comNormais = this._texturaDe(render, normais, normais);
+      return { t: render.branco.t, n: comNormais.n, largura: 1, altura: 1 };
+    }
+    if (this.normaisAuto === "nenhum") return null;
+    return texturaForma2dDe(render, "retangulo", this.forcaNormais);
+  }
+
+  /** Os mosaicos do tileset, por letra. */
+  _mosaicosDaImagem(render) {
+    const imagem = this._imagem("tileset");
+    if (!render || !imagem) return {};
+    return mosaicosDaImagem(this, this._texturaDe(render, imagem, this._imagem("normais")));
+  }
+
+  /** O que é cada letra visível: { textura, quadro, cor, solido, sombra }. As outras são só marcas. */
+  _mosaicos() {
+    const render = render2dDe(this);
+    const daImagem = this._mosaicosDaImagem(render);
+    const textura = render ? this._texturaDosBlocos(render) : null;
+    const solidos = new Set(String(this.solido ?? ""));
+    const sombras = new Set(String(this.sombra ?? ""));
+    const comMosaico = this.tileset ? Object.keys(lerMosaicos(this.mosaicos).mosaicos) : [];
+    const cores = lerMapaDeCores(this.cores);
+    const mosaicos = {};
+    for (const letra of [...solidos, ...sombras, ...String(this.decoracao ?? ""), ...comMosaico]) {
+      mosaicos[letra] ??= {
+        textura,
+        cor: cores[letra] ?? (daImagem[letra] ? "#ffffff" : this.cor),
+        solido: solidos.has(letra),
+        sombra: sombras.has(letra),
+        ...daImagem[letra],
+      };
+    }
+    return mosaicos;
   }
 
   desconstruir() {
@@ -756,6 +804,22 @@ export class Mapa2D extends No2D {
     return [this._mapa.largura, this._mapa.altura];
   }
 
+  /** Editor: o retângulo que o mapa ocupa no mundo. O nó está no canto de baixo à esquerda, e não no centro. */
+  caixaNoMundo2d() {
+    const { x, y } = this.mundo2d;
+    const [l, a] = this.caixa2d();
+    return { x: x + l / 2, y: y + a / 2, l, a };
+  }
+
+  /** Editor: há um mosaico visível neste ponto do mundo? Nos buracos do mapa, o rato escolhe o que está por trás. */
+  temMosaicoEm(x, y) {
+    if (!this._mapa) return true;
+    const m = this.mundo2d;
+    const t = this._mapa.tamanho;
+    const letra = this._mapa._letra(Math.floor((x - m.x) / t), Math.floor((y - m.y) / t));
+    return !!this._mapa.mosaicos[letra];
+  }
+
   desenhar() {
     if (!this.visivelNoMundo || !this._mapa) return;
     const r = render2dDe(this);
@@ -767,6 +831,7 @@ export class Mapa2D extends No2D {
         const bloco = this._mapa.mosaicos[this._mapa._letra(k, f)];
         if (bloco) {
           r.sprite(bloco.textura ?? r.branco, m.x + (k + 0.5) * t, m.y + (f + 0.5) * t, t, t, {
+            quadro: this._mapa.quadroDe(bloco, k, f),
             cor: bloco.cor,
             camada: m.camada,
             semLuz: this.semLuz,

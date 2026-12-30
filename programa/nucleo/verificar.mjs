@@ -12,9 +12,10 @@ import { erroDaEscultura } from "../../motores/GameEngine/motor/extras/terreno.j
 import * as C from "./cenas.mjs";
 import { erroNosMateriais, lerCabecalho, materiaisDoGlb, nomesAMais } from "./materiais.mjs";
 import { erroNasFormas, formasDoGlb } from "./formas.mjs";
-import { faltasNoModelo, modeloDaArvore } from "./estados.mjs";
+import { TIPOS_ANIMADOS, alvoDaArvore, faltasNoAlvo, faltasNoModelo } from "./estados.mjs";
 import { erroNoGrafo } from "../../motores/GameEngine/motor/cena/estados-validar.js";
 import { erroNasAnimacoesDoSprite } from "../../motores/GameEngine/motor/cena/sprite-animacoes.js";
+import { verTileset } from "../../motores/GameEngine/motor/r2d/mosaicos.js";
 import * as P from "./projetos.mjs";
 import { emTexto, relatorio } from "./legivel.mjs";
 
@@ -111,17 +112,22 @@ export async function verificarProjeto(p) {
   const av = (cena, no, mensagem) => avisos.push({ cena, no, mensagem, severidade: "aviso" });
 
   /**
-   * O grafo de uma ArvoreDeAnimacao: a forma dele, e o que pede que o modelo não tem.
+   * O grafo de uma ArvoreDeAnimacao: a forma dele, e o que pede que o alvo não tem.
    * @param {string} cena
    * @param {string} no O caminho do nó.
    * @param {string} prop Como se diz a propriedade na mensagem.
    * @param {object} grafo
-   * @param {object | null} modelo O nó Modelo, se se souber qual é.
+   * @param {object | null} alvo O Modelo, o SpriteAnimado2D ou o Animador, se se souber qual é.
    */
-  const verGrafo = (cena, no, prop, grafo, modelo) => {
+  const verGrafo = (cena, no, prop, grafo, alvo) => {
     const erro = erroNoGrafo(grafo);
     if (erro) return err(cena, no, `${prop}: ${erro}`);
-    const ficheiro = modelo?.props?.ficheiro;
+    if (!alvo || alvo.cena) return;
+    if (alvo.tipo !== "Modelo") {
+      for (const falta of faltasNoAlvo(grafo, alvo)) err(cena, no, `${prop}: ${falta}`);
+      return;
+    }
+    const ficheiro = alvo.props?.ficheiro;
     if (!ficheiro || !existeNoProjeto(p, ficheiro)) return;
     try {
       for (const falta of faltasNoModelo(grafo, P.dentro(p, ficheiro)))
@@ -395,8 +401,16 @@ export async function verificarProjeto(p) {
         } else if (d.tipo === "grafo") {
           const pedido = no.props?.modelo;
           const seguido = pedido ? seguirNo(j.raiz, novaPilha, pedido, lerRaiz).no : null;
-          const modelo = pedido ? seguido : modeloDaArvore(pilha.at(-1));
-          verGrafo(ficheiro, aqui, `${de}«${k}»`, v, modelo);
+          const achado = pedido ? { alvo: seguido, certo: true } : alvoDaArvore(pilha.at(-1));
+          const tipoDele = seguido && oQueE(seguido).tipo;
+          const temEstados = !!v?.camadas?.length;
+          if (tipoDele && !TIPOS_ANIMADOS.includes(tipoDele)) {
+            const serve = "um Modelo, um SpriteAnimado2D ou um Animador";
+            err(ficheiro, aqui, `«modelo» aponta para «${pedido}», que é um ${tipoDele}. Tem de ser ${serve}`);
+          } else if (temEstados && !achado.alvo && achado.certo && !pedido) {
+            av(ficheiro, aqui, "não há nada para animar: põe-na junto de um Modelo, SpriteAnimado2D ou Animador");
+          }
+          verGrafo(ficheiro, aqui, `${de}«${k}»`, v, achado.certo ? achado.alvo : null);
         } else if (d.tipo === "no" && typeof v === "string" && v) {
           const r = seguirNo(j.raiz, novaPilha, v, lerRaiz);
           if (r.estado === "falta")
@@ -428,6 +442,14 @@ export async function verificarProjeto(p) {
                         ficheiro,
                         aqui,
                         `animação «${anNome}»: «${r.no.nome}» não tem o método ${ch.metodo}()`,
+                      );
+                if (pista.tipo === "clip" && r.no?.tipo === "SpriteAnimado2D")
+                  for (const { v: nome } of pista.chaves ?? [])
+                    if (!Object.hasOwn(r.no.props?.animacoes ?? {}, nome))
+                      err(
+                        ficheiro,
+                        aqui,
+                        `animação «${anNome}»: o sprite «${r.no.nome}» não tem a animação «${nome}»`,
                       );
                 if (pista.tipo === "clip")
                   for (const ch of pista.chaves ?? [])
@@ -472,6 +494,16 @@ export async function verificarProjeto(p) {
 
       if (no.guiao?.ficheiro && !existeNoProjeto(p, no.guiao.ficheiro))
         err(ficheiro, aqui, `falta o guião: ${no.guiao.ficheiro}`);
+
+      if (tipoNome === "Mapa2D" && esquema?.tileset && !no.cena) {
+        const omissao = Object.entries(esquema).map(([nome, { valor }]) => [nome, valor]);
+        const { erros: maus, avisos: fracos } = verTileset({
+          ...Object.fromEntries(omissao),
+          ...no.props,
+        });
+        for (const mau of maus) err(ficheiro, aqui, mau);
+        for (const fraco of fracos) av(ficheiro, aqui, fraco);
+      }
 
       if (
         tipoNome === "Modelo" &&

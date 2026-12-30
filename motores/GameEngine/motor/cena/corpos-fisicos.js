@@ -55,10 +55,31 @@ export class Fisico extends No3D {
     const centro = [0, 1, 2].map((k) => pos[k] + m[k] * c[0] + m[4 + k] * c[1] + m[8 + k] * c[2]);
     return { centro, quat, t };
   }
+  /**
+   * Bola, cápsula e cilindro são redondos: não se achatam. Com a escala desigual, o raio cobre o eixo maior.
+   * @param {number[]} medidas O tamanho já com a escala do nó.
+   * @returns {number} O raio, em metros.
+   */
+  _raioDaForma(medidas) {
+    if (this.forma === "caixa") return medidas[0] / 2;
+    const [x, y, z] = this._escalaMundo.map(Math.abs);
+    const redondos = this.forma === "bola" ? [x, y, z] : [x, z];
+    const maior = Math.max(...redondos);
+    if (maior - Math.min(...redondos) > maior * 0.001 && !this._avisouDaEscala) {
+      this._avisouDaEscala = true;
+      console.warn(
+        `«${this.caminho}»: a forma «${this.forma}» não se achata, e a escala é desigual ` +
+          `(${[x, y, z].map((v) => +v.toFixed(2)).join(", ")}). Ficou com o raio do eixo maior. ` +
+          "Usa a forma «caixa» ou a mesma escala nos eixos.",
+      );
+    }
+    return (Math.abs(this.tamanho[0]) * maior) / 2;
+  }
   _criarCorpo(tipo, extra = {}) {
     const f = this.jogo.fisica;
     if (!f) return null;
     const { centro, quat, t } = this._lugar();
+    const raio = this._raioDaForma(t);
     let c;
     try {
       c = f.criar({
@@ -67,8 +88,8 @@ export class Fisico extends No3D {
         pos: centro,
         rotacao: eixoDeQuat(quat),
         tamanho: t,
-        raio: t[0] / 2,
-        altura: Math.max(t[1], this.forma === "capsula" ? t[0] * 1.002 : 0.001),
+        raio,
+        altura: Math.max(t[1], this.forma === "capsula" ? raio * 2.004 : 0.001),
         dados: this,
         ...extra,
       });

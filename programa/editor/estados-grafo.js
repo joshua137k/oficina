@@ -171,10 +171,10 @@ export function mudarNomeDoValor(grafo, antes, depois) {
   }
 }
 
-/** Uma árvore com um só estado. @param {string} [anim] */
-export const grafoNovo = (anim = "") => ({
+/** Uma árvore com um só estado. @param {object} [estado] */
+export const grafoNovo = (estado = { anim: "" }) => ({
   valores: {},
-  camadas: [{ nome: "Corpo", inicial: "inicio", estados: { inicio: { anim } }, passagens: [] }],
+  camadas: [{ nome: "Corpo", inicial: "inicio", estados: { inicio: estado }, passagens: [] }],
 });
 
 /**
