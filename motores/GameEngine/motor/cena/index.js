@@ -8,6 +8,7 @@ import { EcraDividido } from "./dividido.js";
 import { Medidor } from "./medir.js";
 import { lingua } from "../core/lingua.js";
 import { criarGuardados } from "../extras/guardar.js";
+import { ligarPresencaDiscord } from "../extras/discord-presenca.js";
 import { interfaceDaArvore } from "./interface.js";
 import { Ar } from "./ar.js";
 import { largarSemUso } from "./largar.js";
@@ -407,6 +408,7 @@ export async function correrProjeto({
   const arvore = new ArvoreDeCenas(jogo).ligarAo(jogo);
   jogo.arvore = arvore;
   arvore.largarRecursos = dados.largarRecursos === true;
+  arvore.discord = ligarPresencaDiscord(arvore, dados);
   window.__arvore = arvore; // para os testes automáticos
   // no aparelho do jogador, um ficheiro ou um guião em falta não pode impedir a cena de abrir
   if (!jogo.desenvolvimento)
