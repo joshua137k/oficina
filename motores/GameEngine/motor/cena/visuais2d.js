@@ -36,7 +36,10 @@ export function textura2dDe(
     } else if (modo !== "nenhum") {
       imgNormais = gerarNormaisDeImagem(imagem, { modo, forca: f });
     }
-    tex = render.textura(imagem, { normais: imgNormais, filtro, repetir });
+    if (!repetir && !imgNormais && render.noAtlas) {
+      tex = render.noAtlas(imagem, filtro);
+    }
+    if (!tex) tex = render.textura(imagem, { normais: imgNormais, filtro, repetir });
     sub.set(chave, tex);
   }
   return tex;
@@ -128,6 +131,20 @@ export class Sprite2D extends No2D {
       rotulo: "Faz sombra",
       dica: "Bloqueia luzes 2D (oclusor).",
     }),
+    camadaLuz: P.inteiro(1, {
+      min: 1,
+      max: 255,
+      grupo: "Sprite",
+      rotulo: "Camada de luz",
+      dica: "Máscara de bits (1..255) para filtrar que luzes 2D iluminam este sprite.",
+    }),
+    camadaSombra: P.inteiro(1, {
+      min: 1,
+      max: 255,
+      grupo: "Sprite",
+      rotulo: "Camada de sombra",
+      dica: "Máscara de bits (1..255) para filtrar que luzes 2D são bloqueadas por este sprite.",
+    }),
   };
   static leves = [
     ...No2D.leves,
@@ -139,6 +156,8 @@ export class Sprite2D extends No2D {
     "quadro",
     "semLuz",
     "sombra",
+    "camadaLuz",
+    "camadaSombra",
   ];
   static recursos(p) {
     return [p.textura, p.normais].filter(Boolean);
@@ -189,8 +208,9 @@ export class Sprite2D extends No2D {
       ancora: ancoraNoMundo(m, this.ancora),
       camada: m.camada,
       semLuz: this.semLuz,
+      camadaLuz: this.camadaLuz,
     });
-    if (this.sombra) r.oclusor(m.x, m.y, l, a, m.rot);
+    if (this.sombra) r.oclusor(m.x, m.y, l, a, m.rot, this.camadaSombra);
   }
 }
 
@@ -507,8 +527,33 @@ export class Luz2D extends No2D {
       dica: "Suavização lateral do cone quando abertura < 360°.",
     }),
     sombra: P.sim(true, { grupo: "Luz", rotulo: "Sombra" }),
+    mascaraLuz: P.inteiro(255, {
+      min: 1,
+      max: 255,
+      grupo: "Luz",
+      rotulo: "Máscara de luz",
+      dica: "Bits das camadas de sprites que esta luz ilumina (255 = todas).",
+    }),
+    mascaraSombra: P.inteiro(255, {
+      min: 1,
+      max: 255,
+      grupo: "Luz",
+      rotulo: "Máscara de sombra",
+      dica: "Bits das camadas de oclusores que bloqueiam esta luz (255 = todas).",
+    }),
   };
-  static leves = [...No2D.leves, "cor", "intensidade", "raio", "altura", "abertura", "suavidade", "sombra"];
+  static leves = [
+    ...No2D.leves,
+    "cor",
+    "intensidade",
+    "raio",
+    "altura",
+    "abertura",
+    "suavidade",
+    "sombra",
+    "mascaraLuz",
+    "mascaraSombra",
+  ];
 
   construir() {
     this._luz = null;
@@ -526,6 +571,8 @@ export class Luz2D extends No2D {
       abertura: this.abertura,
       suavidade: this.suavidade,
       sombra: this.sombra,
+      mascaraLuz: this.mascaraLuz,
+      mascaraSombra: this.mascaraSombra,
     });
   }
 
@@ -555,6 +602,8 @@ export class Luz2D extends No2D {
     this._luz.abertura = this.abertura;
     this._luz.suavidade = this.suavidade;
     this._luz.sombra = this.sombra;
+    this._luz.mascaraLuz = this.mascaraLuz;
+    this._luz.mascaraSombra = this.mascaraSombra;
     this._luz.visivel = this.visivelNoMundo;
   }
 }
@@ -585,8 +634,15 @@ export class LuzDirecional2D extends No2D {
       rotulo: "Elevação Z",
       dica: "Menor elevação acentua o relevo lateral dos mapas de normais.",
     }),
+    mascaraLuz: P.inteiro(255, {
+      min: 1,
+      max: 255,
+      grupo: "Luz",
+      rotulo: "Máscara de luz",
+      dica: "Bits das camadas de sprites que esta luz ilumina (255 = todas).",
+    }),
   };
-  static leves = [...No2D.leves, "ligada", "cor", "intensidade", "angulo", "elevacao"];
+  static leves = [...No2D.leves, "ligada", "cor", "intensidade", "angulo", "elevacao", "mascaraLuz"];
 
   construir() {
     this._luzDir = null;
@@ -597,6 +653,7 @@ export class LuzDirecional2D extends No2D {
       elevacao: this.elevacao,
       cor: this.cor,
       intensidade: this.intensidade,
+      mascaraLuz: this.mascaraLuz,
     });
   }
 
@@ -618,6 +675,7 @@ export class LuzDirecional2D extends No2D {
     this._luzDir.angulo = this.angulo + (this.mundo2d.rot * 180) / Math.PI;
     this._luzDir.elevacao = this.elevacao;
     this._luzDir.cor = this.cor;
+    this._luzDir.mascaraLuz = this.mascaraLuz;
     this._luzDir.intensidade = this.intensidade;
     this._luzDir.visivel = this.visivelNoMundo && this.ligada;
   }
@@ -840,5 +898,133 @@ export class Mapa2D extends No2D {
       }
     }
     for (const s of this._mapa._sombras) r.oclusor(m.x + s.x, m.y + s.y, s.l, s.a);
+  }
+}
+
+
+/** Painel 2D cortado em nove partes (NinePatchRect): estica sem deformar cantos nem bordas. */
+export class Painel9Partes2D extends No2D {
+  static marca = "painel";
+  static descricao =
+    "Imagem 2D cortada em 9 partes (NinePatchRect): os cantos mantêm-se nítidos em qualquer tamanho. Ideal para placas, balões, plataformas e molduras no mundo 2D.";
+  static props = {
+    textura: P.recurso(".png,.jpg,.jpeg,.webp", { grupo: "Painel", rotulo: "Textura" }),
+    tamanho: P.vetor([3, 2], {
+      eixos: LA,
+      min: 0.05,
+      passo: 0.1,
+      unidade: "m",
+      grupo: "Painel",
+      rotulo: "Tamanho",
+    }),
+    margens: P.vetor([16, 16, 16, 16], {
+      eixos: ["E", "C", "D", "B"],
+      min: 0,
+      passo: 1,
+      unidade: "px",
+      grupo: "Painel",
+      rotulo: "Margens (E, C, D, B)",
+      dica: "Largura em píxeis dos cantos esquerdo, cima, direito e baixo na imagem original.",
+    }),
+    escalaBorda: P.numero(0.02, {
+      min: 0.001,
+      max: 1,
+      passo: 0.005,
+      unidade: "m/px",
+      grupo: "Painel",
+      rotulo: "Tamanho da borda",
+      dica: "Quantos metros no mundo vale cada píxel de margem.",
+    }),
+    cor: P.cor("#ffffff", { grupo: "Painel", rotulo: "Cor" }),
+    alfa: P.numero(1, { min: 0, max: 1, passo: 0.05, grupo: "Painel", rotulo: "Opacidade" }),
+    pixelado: P.sim(false, { grupo: "Painel", rotulo: "Pixel art (nearest)" }),
+    semLuz: P.sim(false, { grupo: "Painel", rotulo: "Sem luz" }),
+    camadaLuz: P.inteiro(1, { min: 1, max: 255, grupo: "Painel", rotulo: "Camada de luz" }),
+  };
+  static leves = [
+    ...No2D.leves,
+    "tamanho",
+    "margens",
+    "escalaBorda",
+    "cor",
+    "alfa",
+    "semLuz",
+    "camadaLuz",
+  ];
+  static recursos(p) {
+    return p.textura ? [p.textura] : [];
+  }
+
+  construir() {
+    this._tex = null;
+    const r = render2dDe(this);
+    if (!r) return;
+    const rec = this.jogo?.recursos;
+    const img = this.textura && rec?.tem(this.textura) ? rec.get(this.textura) : null;
+    this._tex = textura2dDe(r, img, null, this.pixelado ? "nearest" : "linear", false);
+  }
+
+  desconstruir() {
+    this._tex = null;
+  }
+
+  caixa2d() {
+    return [Math.abs(this.tamanho[0]), Math.abs(this.tamanho[1])];
+  }
+
+  desenhar() {
+    if (!this.visivelNoMundo) return;
+    const r = render2dDe(this);
+    if (!r) return;
+    if (!this._tex) this.construir();
+    const tex = this._tex ?? r.branco;
+    const m = this.mundo2d;
+    const W = Math.abs(this.tamanho[0] * m.sx);
+    const H = Math.abs(this.tamanho[1] * m.sy);
+    const tw = Math.max(1, tex.largura || 1);
+    const th = Math.max(1, tex.altura || 1);
+    const [mE, mC, mD, mB] = this.margens;
+    const esc = Math.max(0.0001, this.escalaBorda);
+    // limita bordas para não se sobreporem em painéis muito pequenos
+    const bE = Math.min(mE * esc, W * 0.5);
+    const bD = Math.min(mD * esc, W - bE);
+    const bC = Math.min(mC * esc, H * 0.5);
+    const bB = Math.min(mB * esc, H - bC);
+    const wCentro = Math.max(0, W - bE - bD);
+    const hCentro = Math.max(0, H - bC - bB);
+
+    const uE = Math.min(0.5, mE / tw);
+    const uD = Math.max(uE, 1 - mD / tw);
+    const vC = Math.min(0.5, mC / th);
+    const vB = Math.max(vC, 1 - mB / th);
+
+    const xs = [
+      [-W / 2 + bE / 2, bE, 0, uE],
+      [-W / 2 + bE + wCentro / 2, wCentro, uE, uD],
+      [W / 2 - bD / 2, bD, uD, 1],
+    ];
+    // em Y para cima: cima fica em +H/2 (v 0..vC), baixo em -H/2 (v vB..1)
+    const ys = [
+      [H / 2 - bC / 2, bC, 0, vC],
+      [H / 2 - bC - hCentro / 2, hCentro, vC, vB],
+      [-H / 2 + bB / 2, bB, vB, 1],
+    ];
+    const cos = Math.cos(m.rot);
+    const sin = Math.sin(m.rot);
+    for (const [lx, pw, u0, u1] of xs) {
+      if (pw <= 1e-5) continue;
+      for (const [ly, ph, v0, v1] of ys) {
+        if (ph <= 1e-5) continue;
+        r.sprite(tex, m.x + cos * lx - sin * ly, m.y + sin * lx + cos * ly, pw, ph, {
+          uv: [u0, v0, u1, v1],
+          rot: m.rot,
+          cor: this.cor,
+          alfa: this.alfa,
+          camada: m.camada,
+          semLuz: this.semLuz,
+          camadaLuz: this.camadaLuz,
+        });
+      }
+    }
   }
 }

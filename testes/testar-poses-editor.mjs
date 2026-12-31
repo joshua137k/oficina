@@ -143,8 +143,42 @@ async function provarPainel() {
   verifica("o painel continua aberto", await ver("__oficina.E.poses.aberto"));
 
   await provarNova(editor);
+  await provarTocarEPausar(editor);
   semErros(editor, "editor");
   await editor.fechar();
+}
+
+/** Tocar, pausar com o rato (sem o botão ser recriado a 60 fps) e fechar com Esc. @param {object} editor */
+async function provarTocarEPausar(editor) {
+  const ver = (js) => editor.avaliar(js);
+  await ver(`carregar("Tocar (Espaço)")`);
+  await editor.ate(`estado()?.toca === true`, 3000);
+  const mesmoBotao = await ver(`(() => {
+    const achar = () => [...document.querySelectorAll(".poses button")]
+      .find((b) => b.title === "Pausa (Espaço)");
+    window.__btPausa = achar();
+    return !!window.__btPausa;
+  })()`);
+  await pausa(250);
+  const manteve = await ver(`(() => {
+    const atual = [...document.querySelectorAll(".poses button")]
+      .find((b) => b.title === "Pausa (Espaço)");
+    return atual && atual === window.__btPausa;
+  })()`);
+  verifica("a tocar não recria o botão de pausa a cada fotograma", mesmoBotao && manteve);
+  const posPausa = await ver(`(() => {
+    const r = window.__btPausa.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
+  await editor.rato("mover", ...posPausa);
+  await editor.rato("descer", ...posPausa);
+  await pausa(80);
+  await editor.rato("subir", ...posPausa);
+  await editor.ate(`estado()?.toca === false`, 3000);
+  verifica("clicar em Pausa pára a animação", (await ver("estado()?.toca")) === false);
+  await ver(`carregar("Fechar as poses")`);
+  await editor.ate(`!__oficina.E.poses.aberto`, 3000);
+  verifica("fechar as poses fecha o painel", !(await ver("__oficina.E.poses.aberto")));
 }
 
 /** Uma animação feita do princípio. @param {object} editor */
@@ -167,6 +201,17 @@ async function provarNova(editor) {
   await editor.ate(`Math.abs(estado().tempo - 0.4) < 0.01`, 2000);
   await ver(`escrever("Rodado (°) Z", 90)`);
   await editor.ate(`estado().chaves.length === 2`, 2000);
+  await ver(`carregar("Evento aqui")`);
+  await editor.ate(`!!document.querySelector("dialog[open] input[name=evento]")`, 3000);
+  await ver(`void (() => {
+    const { elements } = document.querySelector("dialog[open] form");
+    elements.evento.value = "hitbox";
+    elements.metodo.value = "bater";
+    document.querySelector("dialog[open] form").requestSubmit();
+  })()`);
+  await editor.ate(`boneco().props.eventosAnimacao?.acenar?.length === 1`, 3000);
+  const temMarca = await ver(`!!document.querySelector(".faixa-eventos .marca-evento")`);
+  verifica("evento por frame fica gravado no Modelo e aparece na pista", temMarca);
   await fotografar(editor, "poses-nova");
   await ver(`carregar("Gravar")`);
   await editor.ate(`!estado().mudou`, 5000);

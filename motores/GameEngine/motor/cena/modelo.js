@@ -7,6 +7,54 @@ import { triangulosDe, decompor } from "./contas.js";
 import { realistaDoNo } from "../r3d/pessoas.js";
 import { ANDAR_PELA_ANIMACAO, andarSozinho, ligarRaiz, soltarRaiz } from "./andar-pela-animacao.js";
 
+/**
+ * O leitor passou pelo instante t entre a última vez e agora?
+ * @param {number} t
+ * @param {number | null} desde null quando o clip acabou de começar.
+ * @param {number} agora
+ * @param {number} velocidade Negativa, o clip anda para trás.
+ */
+function passouPor(t, desde, agora, velocidade) {
+  const folga = 1e-6;
+  if (velocidade === 0 && desde !== null) return false;
+  if (velocidade < 0) {
+    if (desde === null) return t >= agora - folga;
+    const atras = t < desde - folga;
+    const chegou = t >= agora - folga;
+    return agora <= desde ? atras && chegou : atras || chegou;
+  }
+  const chegou = t <= agora + folga;
+  if (desde === null) return t >= 0 && chegou;
+  const depois = t > desde + folga;
+  return agora >= desde ? depois && chegou : depois || chegou;
+}
+
+/** Valida «eventosAnimacao» de um Modelo: { nomeClip: [{ t, evento?, no?, metodo?, dados? }] }. */
+export function erroNosEventosDaAnimacao(v) {
+  const obj = (o) => o && typeof o === "object" && !Array.isArray(o);
+  if (!obj(v)) return "tem de ser { nomeDaAnimacao: [{ t, evento, no, metodo, dados }] }";
+  for (const [anim, lista] of Object.entries(v)) {
+    if (!Array.isArray(lista)) return `animação «${anim}»: tem de ser uma lista de eventos`;
+    for (const [i, ev] of lista.entries()) {
+      const onde = `animação «${anim}», evento ${i + 1}`;
+      if (!obj(ev)) return `${onde}: tem de ser um objeto`;
+      if (!Number.isFinite(ev.t) || ev.t < 0)
+        return `${onde}: «t» tem de ser um número de segundos >= 0`;
+      if (!ev.evento && !ev.metodo)
+        return `${onde}: precisa de «evento» ou «metodo»`;
+      if (ev.evento !== undefined && typeof ev.evento !== "string")
+        return `${onde}: «evento» tem de ser texto`;
+      if (ev.no !== undefined && typeof ev.no !== "string")
+        return `${onde}: «no» tem de ser texto`;
+      if (ev.metodo !== undefined && typeof ev.metodo !== "string")
+        return `${onde}: «metodo» tem de ser texto`;
+      if (ev.dados !== undefined && !Array.isArray(ev.dados))
+        return `${onde}: «dados» tem de ser uma lista`;
+    }
+  }
+  return null;
+}
+
 export class Modelo extends No3D {
   static descricao = "Um modelo .glb (Blender, Mesh2Motion...), com as suas animações.";
   static props = {
@@ -86,6 +134,15 @@ export class Modelo extends No3D {
         'Valem por cima da animação. Num guião: no.forma("sorriso", 0.8).',
     },
     sombra: P.sim(true, { grupo: "Modelo", rotulo: "Faz sombra" }),
+    eventosAnimacao: {
+      tipo: "eventosAnimacao",
+      valor: {},
+      grupo: "Modelo",
+      rotulo: "Eventos da animação",
+      dica:
+        'Eventos por instante em cada clip: { "Atacar": [{ t: 0.24, evento: "hitbox", no: "..", metodo: "ativarHitbox", dados: [] }] }. ' +
+        "Disparam o sinal «evento» e chamam o método no instante exato (também na Árvore de Animação).",
+    },
     ...ANDAR_PELA_ANIMACAO,
     ficheiroLonge: P.recurso("glb,gltf", {
       grupo: "Ao longe",
@@ -124,11 +181,12 @@ export class Modelo extends No3D {
     }),
     atrito: P.numero(0.6, { grupo: "Física", min: 0, max: 2, passo: 0.05 }),
   };
-  static sinais = ["entrou", "saiu"];
+  static sinais = ["entrou", "saiu", "evento"];
   static recursos = (p) =>
     [p.ficheiro, p.ficheiroLonge, ...ficheirosDaTabela(p.materiais)].filter(Boolean);
 
   construir() {
+    this._evEstado = new Map();
     if (!this.ficheiro) return;
     (this._materiais ??= new MateriaisDoModelo(this)).ler();
     const { render, recursos, fisica } = this.jogo;
@@ -176,6 +234,7 @@ export class Modelo extends No3D {
     else if (nome === "materiais") this._materiais.trocar();
     else if (nome === "formas") this._porFormas();
     else if (nome === "velocidade") this.modelo._velocidade = this.velocidade;
+    else if (nome === "eventosAnimacao") return true;
     else return false;
     return true;
   }
@@ -184,6 +243,7 @@ export class Modelo extends No3D {
     for (const nome of this.modelo.formas) this.modelo.forma(nome, this.formas?.[nome] ?? null);
   }
   desconstruir() {
+    this._evEstado?.clear();
     soltarRaiz(this);
     this.modelo?.remover();
     this.modelo = null;
@@ -198,10 +258,59 @@ export class Modelo extends No3D {
       return this;
     }
     if (this.modelo?.raiz) andarSozinho(this, dt);
+    this._verificarEventos();
   }
   desenhar(dt, alfa) {
     // o corpo de um Personagem desenha-se entre os dois últimos passos: a pose também
     if (this._quemAnda) this.modelo.atraso = (2 - alfa) * DT;
+    this._verificarEventos();
+  }
+  /** Dispara eventos por frame configurados em «eventosAnimacao» no leitor principal e nas camadas. */
+  _verificarEventos() {
+    if (this.editor || !this.modelo || !this.eventosAnimacao) return;
+    const mapa = this.eventosAnimacao;
+    if (!Object.keys(mapa).length) return;
+    const leitores = [["", this.modelo.leitor]];
+    if (this.modelo.camadas) {
+      for (const [nome, camada] of this.modelo.camadas) leitores.push([nome, camada.leitor]);
+    }
+    for (const [chave, leitor] of leitores) this._eventosDoLeitor(chave, leitor);
+  }
+  /**
+   * Os eventos por que um leitor passou desde a última vez.
+   * @param {string} chave «» para o corpo, o nome da camada para as outras.
+   * @param {import("../r3d/leitor.js").Leitor} leitor
+   */
+  _eventosDoLeitor(chave, leitor) {
+    if (!leitor?.animacao) return void this._evEstado.delete(chave);
+    const { animacao, tempo, arranques, ciclo } = leitor;
+    const velocidade = leitor.velocidade ?? 1;
+    const antes = this._evEstado.get(chave);
+    this._evEstado.set(chave, { leitor, animacao, tempo, arranques });
+    const recuou = !!antes && (velocidade >= 0 ? tempo < antes.tempo : tempo > antes.tempo);
+    const comecou =
+      !antes ||
+      antes.leitor !== leitor ||
+      antes.animacao !== animacao ||
+      antes.arranques !== arranques ||
+      (recuou && !ciclo);
+    const desde = comecou ? null : antes.tempo;
+    const disparar = (this.eventosAnimacao[animacao] ?? []).filter((ev) =>
+      passouPor(ev.t, desde, tempo, velocidade),
+    );
+    disparar.sort((a, b) => (velocidade < 0 ? b.t - a.t : a.t - b.t));
+    for (const ev of disparar) this._dispararEvento(ev, animacao);
+  }
+  /**
+   * Emite o sinal «evento» e chama o método que o evento pede.
+   * @param {{ evento?: string, no?: string, metodo?: string, dados?: unknown[] }} ev
+   * @param {string} animacao
+   */
+  _dispararEvento(ev, animacao) {
+    if (ev.evento) this.emitir("evento", ev.evento, animacao, ev);
+    if (!ev.metodo) return;
+    const alvo = !ev.no || ev.no === "." ? this : this.obter(ev.no);
+    alvo?.chamar?.(ev.metodo, ...(ev.dados ?? []));
   }
   colocado() {
     if (!this.modelo) return;

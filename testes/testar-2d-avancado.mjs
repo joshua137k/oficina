@@ -56,7 +56,7 @@ const guardarFoto = (nome, buf) => {
 
 let sv = null;
 try {
-  await testar("1. Registo dos 32 nós 2D e novas propriedades em TIPOS e GRUPOS_DE_TIPOS", () => {
+  await testar("1. Registo dos 34 nós 2D e novas propriedades em TIPOS e GRUPOS_DE_TIPOS", () => {
     for (const nome of ["LuzDirecional2D", "Ambiente2D", "Inimigo2D", "Dialogo2D", "Junta2D", "MaoDoRato2D"]) {
       assert.ok(TIPOS.has(nome), `Falta ${nome} em TIPOS`);
     }
@@ -65,7 +65,7 @@ try {
       ...GRUPOS_DE_TIPOS["2D · Visuais e luz"],
       ...GRUPOS_DE_TIPOS["2D · Física e som"],
     ];
-    assert.equal(todos2d.length, 32, `Esperados 32 nós 2D, encontrados ${todos2d.length}`);
+    assert.equal(todos2d.length, 34, `Esperados 34 nós 2D, encontrados ${todos2d.length}`);
     assert.ok("ordenarPorY" in TIPOS.get("No2D").props);
     assert.ok("normaisAuto" in TIPOS.get("Sprite2D").props);
     assert.ok("forcaNormais" in TIPOS.get("Sprite2D").props);

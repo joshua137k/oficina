@@ -5,6 +5,7 @@ import { estadoDosTextos, validaLingua } from "./textos.mjs";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { erroNasAnimacoes } from "../../motores/GameEngine/motor/cena/animador.js";
+import { erroNosEventosDaAnimacao } from "../../motores/GameEngine/motor/cena/modelo.js";
 import { lerGrupos } from "../../motores/GameEngine/motor/cena/camara.js";
 import { filhosMontados, seguirMontado } from "../../motores/GameEngine/motor/cena/mudancas.js";
 import { MATERIAL } from "../../motores/GameEngine/motor/cena/visuais.js";
@@ -422,6 +423,27 @@ export async function verificarProjeto(p) {
         } else if (d.tipo === "quadros") {
           const erro = erroNasAnimacoesDoSprite(v);
           if (erro) err(ficheiro, aqui, `${de}«${k}»: ${erro}`);
+        } else if (d.tipo === "eventosAnimacao") {
+          const e = erroNosEventosDaAnimacao(v);
+          if (e) err(ficheiro, aqui, `eventos da animação inválidos: ${e}`);
+          else
+            for (const [anNome, lista] of Object.entries(v ?? {}))
+              for (const ev of lista ?? [])
+                if (ev.metodo) {
+                  const r = seguirNo(j.raiz, novaPilha, ev.no || ".", lerRaiz);
+                  if (r.estado === "falta")
+                    av(
+                      ficheiro,
+                      aqui,
+                      `evento em «${anNome}» (${ev.t} s): falta o nó «${ev.no}»`,
+                    );
+                  else if (r.no && temMetodo(r.no, ev.metodo) === false)
+                    err(
+                      ficheiro,
+                      aqui,
+                      `evento em «${anNome}» (${ev.t} s): «${r.no.nome}» não tem o método ${ev.metodo}()`,
+                    );
+                }
         } else if (d.tipo === "animacoes") {
           const e = erroNasAnimacoes(v);
           if (e) err(ficheiro, aqui, `animações inválidas: ${e}`);

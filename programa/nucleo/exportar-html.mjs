@@ -24,6 +24,7 @@ import {
 import { APPBUILDER } from "./caminhos.mjs";
 import { prepararDestino } from "./exportar.mjs";
 import { Erro } from "./projetos.mjs";
+import { auditarRecursosExportados, otimizarTexturasExportadas } from "./otimizar-export.mjs";
 import { podeSair } from "./rede.mjs";
 import { modulo } from "./rust.mjs";
 import { escreverZip } from "./zip.mjs";
@@ -33,7 +34,7 @@ const MARCA = join("ab-runtime", "exportado.json");
 /** Pastas da raiz que não são do jogo: o código em Rust e o que já se exportou. */
 const PASTAS_DE_FORA = new Set(["backoffice", "modulos", "nativo", "build", "dist", "node_modules", "target"]);
 /** Notas para a Oficina e para o compilador. O jogo não as lê. */
-const FICHEIROS_DE_FORA = new Set(["app.json", "motor.json", "correr.mjs"]);
+const FICHEIROS_DE_FORA = new Set(["app.json", "motor.json", "correr.mjs", "recursos.uid.json"]);
 /** O que uma página num browser não tem, por mais que o app.json o peça. */
 const SO_NAS_APPS = {
   sqlite: "os dados em SQLite",
@@ -285,7 +286,7 @@ function avisosDe(app, ficam) {
  * @param {{ comZip?: boolean }} [opcoes]
  * @returns {Promise<Exportado>}
  */
-export async function exportarHtml(pasta, destino, registo, { comZip = true } = {}) {
+export async function exportarHtml(pasta, destino, registo, { comZip = true, otimizarImagens = true } = {}) {
   pasta = resolve(pasta);
   if (!existsSync(join(pasta, "app.json"))) throw new Erro("não há app.json em " + pasta);
   if (!existsSync(join(pasta, "index.html"))) throw new Erro("não há index.html em " + pasta);
@@ -302,6 +303,8 @@ export async function exportarHtml(pasta, destino, registo, { comZip = true } = 
     mkdirSync(dirname(join(para, caminho)), { recursive: true });
     copyFileSync(join(pasta, caminho), join(para, caminho));
   }
+  const notasOtim = [...auditarRecursosExportados(para, vao).avisos];
+  if (otimizarImagens) notasOtim.push(...otimizarTexturasExportadas(para, vao, registo).avisos);
   if (usaMotorDaOficina(pasta)) copiarMotor(para, modulosUsados(pasta));
   mkdirSync(join(para, "ab-runtime"), { recursive: true });
   for (const { nome, lugar } of compilados)
@@ -315,18 +318,18 @@ export async function exportarHtml(pasta, destino, registo, { comZip = true } = 
     );
   const marca = { nome: app.name, versao: app.version };
   writeFileSync(join(para, MARCA), JSON.stringify(marca, null, 2) + "\n");
-  return acabar(app, para, { ficam, comZip });
+  return acabar(app, para, { ficam, comZip, extras: notasOtim });
 }
 
 /**
  * Faz o .zip ao lado da pasta e diz o que saiu.
  * @param {object} app
  * @param {string} para
- * @param {{ ficam: string[], comZip: boolean }} opcoes
+ * @param {{ ficam: string[], comZip: boolean, extras?: string[] }} opcoes
  * @returns {Exportado}
  */
-function acabar(app, para, { ficam, comZip }) {
-  const avisos = avisosDe(app, ficam);
+function acabar(app, para, { ficam, comZip, extras = [] }) {
+  const avisos = [...avisosDe(app, ficam), ...extras];
   const linhas = [`«${app.name}» para a Web, em ${para}`];
   let zip = null;
   let bytes = 0;

@@ -149,7 +149,38 @@ const FABRICA = {
       alta: true,
     };
   },
-  texto(e, muda) {
+  texto(e, muda, ctx) {
+    if (e.rotulo === "Osso" && ctx?.no && E.vista?.ossos) {
+      const dlId = "ossos-" + Math.random().toString(36).slice(2, 7);
+      const dl = el("datalist", { id: dlId });
+      const c = el("input.campo", {
+        list: dlId,
+        placeholder: "Escolher osso…",
+        spellcheck: false,
+        oninput: () => muda(c.value),
+      });
+      const carregarOssos = async () => {
+        const d = doc();
+        const atual = ctx.no();
+        if (!d || !atual) return;
+        const pai = d.paiDe(atual._id);
+        const mod =
+          infoDe(pai ?? atual).tipo === "Modelo"
+            ? pai
+            : (pai?.filhos ?? []).find((f) => infoDe(f).tipo === "Modelo");
+        if (!mod) return;
+        const lista = await E.vista.ossos(mod._id).catch(() => []);
+        dl.replaceChildren(...(lista ?? []).map((nome) => el("option", { value: nome })));
+      };
+      carregarOssos();
+      return {
+        el: el("div.valor", c, dl),
+        entrada: c,
+        por(v) {
+          if (document.activeElement !== c) c.value = v ?? "";
+        },
+      };
+    }
     const c = el(e.linhas ? "textarea.campo" : "input.campo", {
       spellcheck: false,
       oninput: () => muda(c.value),
@@ -210,6 +241,36 @@ const FABRICA = {
       { onchange: () => muda(c.value) },
       e.opcoes.map((o) => el("option", { value: o }, o || "(nenhum)")),
     );
+    const cantos = [
+      "cima-esquerda",
+      "cima",
+      "cima-direita",
+      "esquerda",
+      "centro",
+      "direita",
+      "baixo-esquerda",
+      "baixo",
+      "baixo-direita",
+    ];
+    if (cantos.every((k) => e.opcoes.includes(k))) {
+      const botoes = cantos.map((k) =>
+        el("button.ponto-ancora", {
+          type: "button",
+          title: k,
+          "aria-label": "Prender a " + k,
+          onclick: () => muda(k),
+        }),
+      );
+      const grelha = el("div.grelha-ancora", { role: "group", "aria-label": "Ancoragem" }, ...botoes);
+      return {
+        el: el("div.campo-ancora", grelha, c),
+        entrada: c,
+        por(v) {
+          c.value = v;
+          botoes.forEach((b, i) => b.setAttribute("aria-pressed", String(cantos[i] === v)));
+        },
+      };
+    }
     return {
       el: c,
       entrada: c,
@@ -363,6 +424,24 @@ FABRICA.grafo = (e, muda, { no }) => {
     por({ camadas = [] } = {}) {
       const soma = camadas.reduce((total, { estados }) => total + Object.keys(estados).length, 0);
       quantos.textContent = soma === 1 ? "1 estado" : `${soma} estados`;
+    },
+  };
+};
+FABRICA.eventosAnimacao = (e, muda, { no, acoes }) => {
+  const abrir = botao("Editar nas Poses", () => acoes.poses(no()._id), {
+    icone: "animador",
+    classe: "cheio cresce",
+  });
+  const quantos = el("span.fraco");
+  return {
+    el: el("div.valor", abrir, quantos),
+    entrada: abrir,
+    por(v = {}) {
+      const total = Object.values(v ?? {}).reduce(
+        (s, l) => s + (Array.isArray(l) ? l.length : 0),
+        0,
+      );
+      quantos.textContent = total === 0 ? "Nenhum" : total === 1 ? "1 evento" : `${total} eventos`;
     },
   };
 };
@@ -916,7 +995,10 @@ export function painelInspetor(acoes) {
             "Usar um que já existe",
             (e) => {
               const l = E.ficheiros.filter(
-                (f) => f.caminho.startsWith("guioes/") && f.caminho.endsWith(".js"),
+                (f) =>
+                  f.caminho.startsWith("guioes/") &&
+                  f.caminho.endsWith(".js") &&
+                  f.guiao !== false,
               );
               menuDe(
                 e.currentTarget,

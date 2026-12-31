@@ -6,6 +6,7 @@ import { erroNoGrafo } from "../../motores/GameEngine/motor/cena/estados-validar
 import { erroNasAnimacoesDoSprite } from "../../motores/GameEngine/motor/cena/sprite-animacoes.js";
 import { lerMosaicos } from "../../motores/GameEngine/motor/r2d/mosaicos.js";
 import { erroNasAnimacoes } from "../../motores/GameEngine/motor/cena/animador.js";
+import { erroNosEventosDaAnimacao } from "../../motores/GameEngine/motor/cena/modelo.js";
 import { GRUPOS_DE_TIPOS, TIPOS } from "../../motores/GameEngine/motor/cena/cenas.js";
 import "../../motores/GameEngine/motor/vida/no.js"; // regista o Habitat
 import { Erro, gravar, juntarVida, ler } from "./projetos.mjs";
@@ -195,6 +196,10 @@ export function validarProps(tipo, props, T = DO_MOTOR) {
     }
     if (d.tipo === "animacoes") {
       const e = erroNasAnimacoes(v);
+      if (e) throw new Erro(`${tipo}.${n}: ${e}`);
+    }
+    if (d.tipo === "eventosAnimacao") {
+      const e = erroNosEventosDaAnimacao(v);
       if (e) throw new Erro(`${tipo}.${n}: ${e}`);
     }
     if (["texto", "recurso", "no", "animacao"].includes(d.tipo) && typeof v !== "string")

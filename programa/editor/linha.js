@@ -1045,7 +1045,9 @@ export function painelLinha(acoes) {
   const corpo = el("div.corpo-linha");
   let montado = "";
   function montar(a) {
+    const abas = acoes.abasAnimacao?.("linha", L.id);
     barra.replaceChildren(
+      ...(abas ? [abas, el("span.risca")] : []),
       icone("animador"),
       el("strong.quem-anima", { title: "O Animador que esta linha do tempo mostra" }, noDe().nome),
     );

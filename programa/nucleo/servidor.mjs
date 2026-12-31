@@ -57,6 +57,7 @@ import { reporAntes, substituir } from "./substituir.mjs";
 import { apagarSave, estadoDoSave, pedidoDoSave, reporSave, scriptDoSave } from "./saves.mjs";
 import { servidoresDeProjetos } from "./servidores.mjs";
 import { sitesExportados } from "./sites-exportados.mjs";
+import { sincronizarUids } from "./uid.mjs";
 import { verificarProjeto } from "./verificar.mjs";
 
 /** O que a janela 3D usa do editor. Ela corre noutra origem e só vê isto. */
@@ -384,9 +385,11 @@ export async function criarServidor({
       const p = P.projeto(id);
       P.marcarAberto(id);
       vigiar(p);
+      const uids = p.exemplo ? null : sincronizarUids(p);
       return {
         ...p,
         ficheiros: P.ficheiros(p),
+        uidsReparados: uids?.movidos ?? [],
         temMovimentos: temMovimentos(),
         motorVelho: P.motorVelho(p),
         motor: P.estadoDoMotor(p),
@@ -442,6 +445,7 @@ export async function criarServidor({
     criar: (d) => P.criar(d),
     juntar: ({ pasta }) => P.juntarPasta(pasta),
     ficheiros: ({ id }) => P.ficheiros(P.projeto(id)),
+    uids: ({ id }) => sincronizarUids(P.projeto(id)),
     ler: ({ id, caminho }) => P.ler(P.projeto(id), caminho),
     gravar: ({ id, caminho, texto, marca }) => P.gravar(P.projeto(id), caminho, texto, marca),
     pasta: ({ id, caminho }) => P.criarPasta(P.projeto(id), caminho),

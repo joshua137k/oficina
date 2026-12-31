@@ -2,15 +2,52 @@
 import { BASE, api, botao, dialogo, el, icone, perguntar, tenta } from "./base.js";
 
 const NOMES = { jogo: "Jogo com cenas", "jogo-codigo": "Jogo em código", app: "App" };
+const FILTROS = [
+  ["todos", "Todos"],
+  ["jogo", "Jogos"],
+  ["app", "Apps"],
+  ["simulacao", "Simulações"],
+];
 export async function ecraProjetos(raiz, abrir) {
   const todos = await api("projetos");
+  let categoria = "todos";
   const filtro = el("input.campo", {
     type: "search",
     placeholder: "Procurar projetos",
     "aria-label": "Procurar projetos",
     oninput: () => desenhar(),
   });
+  const barraFiltros = el(
+    "div.filtros-proj",
+    { role: "tablist", "aria-label": "Filtrar projetos" },
+    ...FILTROS.map(([chave, rotulo]) => {
+      const b = el(
+        "button.pilula-proj",
+        {
+          type: "button",
+          role: "tab",
+          "aria-selected": String(chave === categoria),
+          onclick: () => {
+            categoria = chave;
+            for (const filho of barraFiltros.children)
+              filho.setAttribute("aria-selected", String(filho.dataset.cat === categoria));
+            desenhar();
+          },
+        },
+        rotulo,
+      );
+      b.dataset.cat = chave;
+      return b;
+    }),
+  );
   const lista = el("div.rolar");
+  const tipoDe = (p) => (p.simulacao ? "Simulação" : (NOMES[p.tipo] ?? p.tipo));
+  const cabeNaCategoria = (p) => {
+    if (categoria === "todos") return true;
+    if (categoria === "simulacao") return !!p.simulacao;
+    if (categoria === "app") return p.tipo === "app" && !p.simulacao;
+    return p.tipo !== "app" && !p.simulacao;
+  };
   const linha = (p) =>
     el(
       "button.linha-projeto",
@@ -22,16 +59,20 @@ export async function ecraProjetos(raiz, abrir) {
           : icone(p.tipo === "app" ? "app" : p.tipo === "jogo" ? "malha" : "guiao"),
       ),
       el("span", { style: { "min-width": 0 } }, el("strong", p.nome), el("small", p.pasta)),
-      el("small", p.simulacao ? "Simulação" : NOMES[p.tipo]),
+      el("span.etiqueta-proj", tipoDe(p)),
     );
   function desenhar() {
     const q = filtro.value.trim().toLowerCase();
-    const l = todos.filter((p) => (p.nome + p.pasta).toLowerCase().includes(q));
+    const l = todos.filter(
+      (p) => cabeNaCategoria(p) && (p.nome + p.pasta).toLowerCase().includes(q),
+    );
     const meus = l.filter((p) => !p.exemplo);
     const ex = l.filter((p) => p.exemplo);
     lista.replaceChildren(
-      ...meus.map(linha),
-      ...(ex.length ? [el("h2", "Exemplos e simulações"), ...ex.map(linha)] : []),
+      ...(meus.length ? [el("div.grelha-projetos", ...meus.map(linha))] : []),
+      ...(ex.length
+        ? [el("h2", "Exemplos e simulações"), el("div.grelha-projetos", ...ex.map(linha))]
+        : []),
     );
     if (!l.length) lista.append(el("p.vazio", "Nenhum projeto com esse nome."));
   }
@@ -74,11 +115,16 @@ export async function ecraProjetos(raiz, abrir) {
       "main.projetos",
       el(
         "header",
-        el("h1", "Oficina"),
+        el(
+          "div.marca-oficina",
+          el("img.logo-oficina", { src: "editor/icone.svg", alt: "", width: 28, height: 28 }),
+          el("h1", "Oficina"),
+        ),
         filtro,
         botao("Abrir pasta", abrirPasta, { icone: "pasta", classe: "cheio" }),
         botao("Projeto novo", novo, { icone: "mais", classe: "forte" }),
       ),
+      barraFiltros,
       lista,
     ),
   );

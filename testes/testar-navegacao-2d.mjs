@@ -118,11 +118,11 @@ const VER_VISTA_2D = `new Promise((pronto) => {
 
 // ---------- lógica, em Node ----------
 
-await testar("1. Registo: Navegacao2D nos tipos 2D (32 nós) com as suas propriedades", () => {
+await testar("1. Registo: Navegacao2D nos tipos 2D (34 nós) com as suas propriedades", () => {
   assert.equal(TIPOS.get("Navegacao2D"), Navegacao2D);
   assert.ok(GRUPOS_DE_TIPOS["2D · Física e som"].includes("Navegacao2D"));
   const todos = Object.entries(GRUPOS_DE_TIPOS).filter(([g]) => g.startsWith("2D")).flatMap(([, t]) => t);
-  assert.equal(todos.length, 32, `Esperados 32 nós 2D, encontrados ${todos.length}`);
+  assert.equal(todos.length, 34, `Esperados 34 nós 2D, encontrados ${todos.length}`);
   for (const p of ["casa", "raio", "area", "mostrarNoEditor", "pintar"]) assert.ok(p in Navegacao2D.props, p);
   for (const p of ["precisaVer", "memoria"]) assert.ok(p in TIPOS.get("Inimigo2D").props, p);
 });

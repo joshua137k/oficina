@@ -460,6 +460,19 @@ const daVista = {
       }
     });
   },
+  formaMudou(id, { antes, depois }) {
+    const d = doc();
+    const n = d?.no(id);
+    if (!n) return;
+    d.mudar("Ajustar forma de " + n.nome, () => {
+      const m = d.no(id);
+      if (!m) return;
+      const p = { ...m.props };
+      if (JSON.stringify(antes.tamanho) !== JSON.stringify(depois.tamanho)) p.tamanho = depois.tamanho;
+      if (JSON.stringify(antes.centro) !== JSON.stringify(depois.centro)) p.centro = depois.centro;
+      m.props = p;
+    });
+  },
   menu(id, x, y, ponto) {
     const r = ui.vistaEl.getBoundingClientRect();
     const d = doc();
@@ -1169,6 +1182,25 @@ const acoes = {
     const d = doc();
     if (!d || !E.tipos) return;
     const t = await D.juntarNo();
+    if (t === "__personagem_completo__") {
+      return porNo(
+        {
+          tipo: "Personagem",
+          nome: "Personagem",
+          props: { animacoes: false },
+          filhos: [
+            { tipo: "Modelo", nome: "Modelo" },
+            { tipo: "Animador", nome: "Animador" },
+            {
+              tipo: "ArvoreDeAnimacao",
+              nome: "ArvoreDeAnimacao",
+              props: { modelo: "../Modelo" },
+            },
+          ],
+        },
+        ponto,
+      );
+    }
     if (t) porNo({ tipo: t, nome: t }, ponto);
   }),
   instanciar(alvo) {
@@ -1434,10 +1466,70 @@ const acoes = {
         }
       });
   },
-  async guardarComoCena() {
+  /** Abas rápidas para alternar entre Poses, Linha do Tempo, Estados e Movimentos do mesmo ramo/personagem. */
+  abasAnimacao(ativa, idAtual) {
+    const d = doc();
+    if (!d || idAtual == null) return null;
+    const no = d.no(idAtual);
+    if (!no) return null;
+    const pai = d.paiDe(idAtual);
+    const raizRamo =
+      pai && ["Personagem", "Personagem2D", "Modelo", "No3D"].includes(infoDe(pai).tipo) && pai !== d.raiz
+        ? pai
+        : no;
+    const achar = (tipo) => {
+      let achado = null;
+      const ver = (n) => {
+        if (achado) return;
+        if (infoDe(n).tipo === tipo) {
+          achado = n;
+          return;
+        }
+        for (const f of n.filhos ?? []) ver(f);
+      };
+      ver(raizRamo);
+      return achado;
+    };
+    const mod = achar("Modelo");
+    const anim = achar("Animador");
+    const est = achar("ArvoreDeAnimacao");
+    const temGlb = !!(mod && (mod.props?.ficheiro ?? infoDe(mod).props?.ficheiro));
+    const itens = [
+      ["poses", "Poses", temGlb ? () => acoes.poses(mod._id) : null],
+      ["linha", "Linha", anim ? () => E.linha.abrir(anim._id) : null],
+      ["estados", "Estados", est ? () => E.estados.abrir(est._id) : null],
+      E.p.temMovimentos && ["movimentos", "Movimentos", temGlb ? () => acoes.movimentos(mod._id) : null],
+    ].filter(Boolean);
+    if (itens.filter(([, , fn]) => fn).length <= 1) return null;
+    return el(
+      "div.abas-anim",
+      { role: "tablist", "aria-label": "Modos de animação" },
+      ...itens.map(([chave, rotulo, fn]) =>
+        el(
+          "button.bt",
+          {
+            type: "button",
+            role: "tab",
+            "aria-selected": String(chave === ativa),
+            disabled: !fn && chave !== ativa,
+            title: fn
+              ? `Mudar para ${rotulo}`
+              : `Junta um nó de ${rotulo} a este personagem para ativar`,
+            onclick: () => chave !== ativa && fn?.(),
+          },
+          rotulo,
+        ),
+      ),
+    );
+  },
+  async guardarComoCena(pastaDestino = "cenas") {
     const d = doc();
     const r = d.achar(d.escolhido?._id);
     if (!r?.pai) throw new Error("escolhe um nó que não seja a raiz");
+    const pasta =
+      typeof pastaDestino === "string" && pastaDestino.trim()
+        ? pastaDestino.trim().replace(/\/+$/, "")
+        : "cenas";
     const q = await perguntar(
       "Guardar como cena",
       [{ nome: "nome", rotulo: "Nome", valor: r.no.nome.toLowerCase(), obrigatorio: true }],
@@ -1448,7 +1540,7 @@ const acoes = {
       },
     );
     if (!q) return;
-    const f = nomeNovo("cenas/" + q.nome.trim(), ".cena.json");
+    const f = nomeNovo(pasta + "/" + q.nome.trim(), ".cena.json");
     const raiz = limpar(r.no);
     const lugar = {};
     for (const k of ["pos", "rot"])
@@ -1606,7 +1698,7 @@ function menuDaCopia(d, no) {
 acoes.criarGuiao = tenta(acoes._criarGuiao);
 E.linha = painelLinha(acoes);
 E.movimentos = painelMovimentos(acoes);
-E.estados = painelEstados();
+E.estados = painelEstados(acoes);
 E.poses = painelPoses(acoes);
 E.medir = painelMedir(acoes, { jogar: () => jogar(doc()?.ficheiro), guardarTudo });
 async function porNo(dados, ponto = null, paiId = null) {
@@ -1708,9 +1800,14 @@ function atalho(e, daVista = false) {
   if (c && (k === "p" || (e.shiftKey && k === "f")) && !E.corre) return faz(procurarTudo);
   if (c && k === "w") return faz(() => E.aba && fecharAba(E.aba));
   if (aEscrever || E.corre) return;
-  // enquanto se editam poses, desfazer é das poses
-  if (c && E.poses.aberto && (k === "z" || k === "y"))
-    return faz(() => E.poses.andarNosPassos(k === "y" || e.shiftKey ? 1 : -1));
+  // enquanto se editam poses, desfazer, Espaço e Esc atuam sobre as poses
+  if (E.poses.aberto) {
+    if (c && (k === "z" || k === "y"))
+      return faz(() => E.poses.andarNosPassos(k === "y" || e.shiftKey ? 1 : -1));
+    if (!c && !e.altKey && k === "escape") return faz(() => E.poses.pararOuFechar());
+    if (!c && !e.altKey && k === " " && !e.target.closest("button"))
+      return faz(() => E.poses.tocarOuPausar());
+  }
   if (c && k === "z") return faz(() => historia(e.shiftKey ? "refazer" : "desfazer"));
   if (c && k === "y") return faz(() => historia("refazer"));
   if (!d) return;
@@ -1802,6 +1899,32 @@ function menusDeTopo() {
       "-",
       { texto: "Exportar", icone: "exportar", fn: () => exportar(guardarTudo) },
     ],
+    ...(jogo
+      ? {
+          Cena: () => [
+            {
+              texto: "Nova cena de Personagem…",
+              icone: "personagem",
+              dica: "Cria uma cena reutilizável com Personagem, Modelo, Animador e Árvore de Animação",
+              fn: novaCenaDePersonagem,
+            },
+            {
+              texto: "Nova cena herdada…",
+              icone: "cena",
+              dica: "Cria uma cena filha que herda de outra cena (estilo Godot)",
+              fn: novaCenaHerdada,
+            },
+            "-",
+            {
+              texto: "Guardar cena",
+              icone: "guardar",
+              tecla: "Ctrl+S",
+              desligado: cena(),
+              fn: () => guardar(),
+            },
+          ],
+        }
+      : {}),
     Editar: () => [
       {
         texto: "Desfazer",
@@ -1888,6 +2011,103 @@ function menusDeTopo() {
   };
   return Object.entries(M).map(([n, f]) => botao(n, (e) => menuDe(e.currentTarget, f())));
 }
+/** Cria uma cena de Personagem reutilizável (Personagem + Modelo + Animador + ArvoreDeAnimacao). */
+const novaCenaDePersonagem = tenta(async () => {
+  const modelos = E.ficheiros
+    .filter((f) => !f.pasta && /\.(glb|gltf)$/i.test(f.caminho))
+    .map((f) => f.caminho);
+  const r = await perguntar(
+    "Nova cena de Personagem",
+    [
+      { nome: "nome", rotulo: "Nome", valor: "Jogador", obrigatorio: true },
+      ...(modelos.length
+        ? [
+            {
+              nome: "ficheiro",
+              rotulo: "Modelo 3D (.glb)",
+              tipo: "lista",
+              valor: "",
+              opcoes: [{ valor: "", texto: "(escolher depois)" }, ...modelos],
+            },
+          ]
+        : []),
+    ],
+    { botao: "Criar cena" },
+  );
+  if (!r) return;
+  const limpo =
+    r.nome
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[^a-z0-9_-]/g, "") || "personagem";
+  const caminho = nomeNovo("cenas/" + limpo, ".cena.json");
+  const modeloProps = r.ficheiro ? { ficheiro: r.ficheiro } : undefined;
+  const cena = {
+    versao: 1,
+    raiz: {
+      tipo: "Personagem",
+      nome: r.nome.trim(),
+      props: { animacoes: false },
+      filhos: [
+        { tipo: "Modelo", nome: "Modelo", ...(modeloProps ? { props: modeloProps } : {}) },
+        { tipo: "Animador", nome: "Animador" },
+        { tipo: "ArvoreDeAnimacao", nome: "ArvoreDeAnimacao", props: { modelo: "../Modelo" } },
+      ],
+    },
+  };
+  await api("gravar", { id: E.p.id, caminho, texto: JSON.stringify(cena, null, 2) + "\n" });
+  await lerFicheiros();
+  await abrir(caminho);
+  avisar(`Cena de personagem criada: ${caminho}`);
+});
+
+/** Cria uma cena herdada de outra cena (herança estilo Godot). */
+const novaCenaHerdada = tenta(async () => {
+  const cenas = E.ficheiros.filter((f) => f.caminho.endsWith(".cena.json")).map((f) => f.caminho);
+  if (!cenas.length) throw new Error("ainda não há nenhuma cena para herdar");
+  const basePadrao = doc()?.ficheiro && cenas.includes(doc().ficheiro) ? doc().ficheiro : cenas[0];
+  const r = await perguntar(
+    "Nova cena herdada",
+    [
+      {
+        nome: "base",
+        rotulo: "Herdar de",
+        tipo: "lista",
+        valor: basePadrao,
+        opcoes: cenas,
+      },
+      {
+        nome: "nome",
+        rotulo: "Nome da nova cena",
+        valor: nomeDe(basePadrao).replace(".cena.json", "") + "_variante",
+        obrigatorio: true,
+      },
+    ],
+    { botao: "Criar herdada" },
+  );
+  if (!r) return;
+  const limpo =
+    r.nome
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[^a-z0-9_-]/g, "") || "herdada";
+  const caminho = nomeNovo("cenas/" + limpo, ".cena.json");
+  const nomeNo = r.nome.trim();
+  const cena = {
+    versao: 1,
+    raiz: {
+      cena: r.base,
+      nome: nomeNo[0].toUpperCase() + nomeNo.slice(1),
+    },
+  };
+  await api("gravar", { id: E.p.id, caminho, texto: JSON.stringify(cena, null, 2) + "\n" });
+  await lerFicheiros();
+  await abrir(caminho);
+  avisar(`Cena herdada de ${nomeDe(r.base)} criada: ${caminho}`);
+});
+
 /** Guarda tudo, muda o motor e volta a abrir o projeto. @param {() => Promise<any>} mudar */
 async function mudarOMotor(mudar) {
   await guardarTudo();

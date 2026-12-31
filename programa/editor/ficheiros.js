@@ -401,11 +401,28 @@ export function painelFicheiros(acoes) {
     e.dataTransfer.setData("application/x-oficina", f.caminho);
   });
   rolar.addEventListener("dragover", (e) => {
-    if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+    const t = e.dataTransfer.types;
+    if (t.includes("Files") || t.includes("application/x-oficina-no")) {
+      e.preventDefault();
+      if (t.includes("application/x-oficina-no")) rolar.classList.add("soltar-no");
+    }
+  });
+  rolar.addEventListener("dragleave", (e) => {
+    if (!rolar.contains(e.relatedTarget)) rolar.classList.remove("soltar-no");
   });
   rolar.addEventListener(
     "drop",
     tenta(async (e) => {
+      rolar.classList.remove("soltar-no");
+      const idsNo = e.dataTransfer.getData("application/x-oficina-no");
+      if (idsNo) {
+        e.preventDefault();
+        const primeiro = idsNo.split(",")[0];
+        const id = /^\d+$/.test(primeiro) ? Number(primeiro) : primeiro;
+        if (id) acoes.escolher([id]);
+        const destino = daLinha(e) ? pastaDe(daLinha(e)) : "cenas";
+        return acoes.guardarComoCena(destino || "cenas");
+      }
       if (!e.dataTransfer.files.length) return;
       e.preventDefault();
       await trazer([...e.dataTransfer.files], daLinha(e) ? pastaDe(daLinha(e)) : null);

@@ -100,6 +100,9 @@ async function arrancar() {
       "--enable-gpu",
       "--ignore-gpu-blocklist",
       "--autoplay-policy=no-user-gesture-required",
+      "--disable-background-timer-throttling",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
       "about:blank",
     ],
     { stdio: "ignore", windowsHide: true },
@@ -228,6 +231,7 @@ export async function abrir(
     await pedir(...SEGUIR);
   }
   await pedir("Page.navigate", { url });
+  await pedir("Page.bringToFront").catch(() => {});
   return {
     pedir,
     consola,

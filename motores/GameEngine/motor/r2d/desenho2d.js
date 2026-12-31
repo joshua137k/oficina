@@ -3,6 +3,7 @@
 import { programa, programaEfeito, textura, uniforme, VS_ECRA } from "../gl/gl.js";
 import { separarNomes } from "../gl/nomes.js";
 import { cor as lerCor } from "../core/mat.js";
+import { Atlas2D } from "./atlas2d.js";
 
 const FLOATS = 16; // por sprite: x,y,w,h | rot,ancX,ancY,espelho | u0,v0,u1,v1 | r,g,b,a
 
@@ -129,6 +130,8 @@ export class Luz2D {
     direcao = 0,
     abertura = 360,
     suavidade = 0.25,
+    mascaraLuz = 255,
+    mascaraSombra = 255,
   } = {}) {
     Object.assign(this, {
       x,
@@ -141,6 +144,8 @@ export class Luz2D {
       direcao,
       abertura,
       suavidade,
+      mascaraLuz,
+      mascaraSombra,
       visivel: true,
     });
   }
@@ -152,8 +157,9 @@ export class LuzDirecional2D {
     elevacao = 1.2,
     cor = "#fff2d6",
     intensidade = 0.65,
+    mascaraLuz = 255,
   } = {}) {
-    Object.assign(this, { angulo, elevacao, cor, intensidade, visivel: true });
+    Object.assign(this, { angulo, elevacao, cor, intensidade, mascaraLuz, visivel: true });
   }
 }
 
@@ -170,6 +176,9 @@ export class Desenho2D {
     this.gl = gl;
     this.canvas = canvas;
     this.camara = { x: 0, y: 0, altura: 12, rotacao: 0 };
+    /** Ativa o empacotamento automático de sprites pequenos em atlas 2D partilhados. */
+    this.atlasAutomatico = true;
+    this._atlas = new Map();
     /** Luz que chega a todo o lado (0 = escuro, 1 = cores originais). */
     this.ambiente = [0.45, 0.45, 0.5];
     this.fundo = "#101828";
@@ -337,6 +346,7 @@ export class Desenho2D {
       camada = 0,
       semLuz = false,
       material = null,
+      camadaLuz = 1,
     } = {},
   ) {
     const c = this.camara;
@@ -366,10 +376,11 @@ export class Desenho2D {
     }
     const mat = material || this._base;
     let g = cam.nGrupos ? cam.grupos[cam.nGrupos - 1] : null;
-    if (!g || g.tex !== tex || g.mat !== mat) {
-      g = cam.grupos[cam.nGrupos] ||= { tex: null, mat: null, inicio: 0, n: 0 };
+    if (!g || g.tex.t !== tex.t || g.tex.n !== tex.n || g.mat !== mat || g.camadaLuz !== camadaLuz) {
+      g = cam.grupos[cam.nGrupos] ||= { tex: null, mat: null, camadaLuz: 1, inicio: 0, n: 0 };
       g.tex = tex;
       g.mat = mat;
+      g.camadaLuz = camadaLuz;
       g.inicio = cam.n;
       g.n = 0;
       cam.nGrupos++;
@@ -385,21 +396,31 @@ export class Desenho2D {
     d[o + 5] = ancora ? ancora[0] : 0.5;
     d[o + 6] = ancora ? ancora[1] : 0.5;
     d[o + 7] = espelhar ? -1 : 1;
+    let u0 = 0;
+    let v0 = 0;
+    let u1 = 1;
+    let v1 = 1;
     if (uv) {
-      d[o + 8] = uv[0];
-      d[o + 9] = uv[1];
-      d[o + 10] = uv[2];
-      d[o + 11] = uv[3];
+      [u0, v0, u1, v1] = uv;
     } else if (quadro) {
-      d[o + 8] = quadro[0] / tex.largura;
-      d[o + 9] = quadro[1] / tex.altura;
-      d[o + 10] = (quadro[0] + quadro[2]) / tex.largura;
-      d[o + 11] = (quadro[1] + quadro[3]) / tex.altura;
+      u0 = quadro[0] / tex.largura;
+      v0 = quadro[1] / tex.altura;
+      u1 = (quadro[0] + quadro[2]) / tex.largura;
+      v1 = (quadro[1] + quadro[3]) / tex.altura;
+    }
+    if (tex._atlasUv) {
+      const [au0, av0, au1, av1] = tex._atlasUv;
+      const du = au1 - au0;
+      const dv = av1 - av0;
+      d[o + 8] = au0 + u0 * du;
+      d[o + 9] = av0 + v0 * dv;
+      d[o + 10] = au0 + u1 * du;
+      d[o + 11] = av0 + v1 * dv;
     } else {
-      d[o + 8] = 0;
-      d[o + 9] = 0;
-      d[o + 10] = 1;
-      d[o + 11] = 1;
+      d[o + 8] = u0;
+      d[o + 9] = v0;
+      d[o + 10] = u1;
+      d[o + 11] = v1;
     }
     let r = 1;
     let v = 1;
@@ -418,15 +439,27 @@ export class Desenho2D {
     this.sprite(this.disco, x, y, raio * 2, raio * 2, { ...opcoes, cor });
   }
 
-  /** Caixa que faz sombra neste fotograma (centro, tamanho, rotação). */
-  oclusor(x, y, largura, altura, rot = 0) {
+  /** Empacota uma imagem pequena num atlas 2D automático partilhado (devolve null se não couber). */
+  noAtlas(imagem, filtro = "linear") {
+    if (!this.atlasAutomatico) return null;
+    let atlas = this._atlas.get(filtro);
+    if (!atlas) {
+      atlas = new Atlas2D(this.gl, this._normalPlana, filtro);
+      this._atlas.set(filtro, atlas);
+    }
+    return atlas.juntar(imagem);
+  }
+
+  /** Caixa que faz sombra neste fotograma (centro, tamanho, rotação, camadaSombra). */
+  oclusor(x, y, largura, altura, rot = 0, camadaSombra = 1) {
     const k = Math.cos(rot);
     const s = Math.sin(rot);
     const a = largura / 2;
     const b = altura / 2;
-    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(8), n: 4, x: 0, y: 0, r: 0 });
+    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(8), n: 4, x: 0, y: 0, r: 0, camadaSombra: 1 });
     if (o.p.length < 8) o.p = new Float64Array(8);
     o.n = 4;
+    o.camadaSombra = camadaSombra;
     this._nOclusores++;
     // cantos no sentido contrário ao dos ponteiros do relógio
     const cantos = [-a, -b, a, -b, a, b, -a, b];
@@ -440,7 +473,7 @@ export class Desenho2D {
   }
 
   /** Polígono arbitrário (lista de [x, y] no mundo) que projeta sombra 2D neste fotograma. */
-  oclusorPoligono(pontos) {
+  oclusorPoligono(pontos, camadaSombra = 1) {
     const count = pontos?.length ?? 0;
     if (count < 3) return;
     // garante orientação anti-horária (área com sinal > 0) para as normais apontarem para fora
@@ -457,9 +490,10 @@ export class Desenho2D {
     cx /= count;
     cy /= count;
     const inverter = area < 0;
-    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(count * 2), n: count, x: 0, y: 0, r: 0 });
+    const o = (this._oclusores[this._nOclusores] ||= { p: new Float64Array(count * 2), n: count, x: 0, y: 0, r: 0, camadaSombra: 1 });
     if (o.p.length < count * 2) o.p = new Float64Array(count * 2);
     o.n = count;
+    o.camadaSombra = camadaSombra;
     let raio = 0;
     for (let i = 0; i < count; i++) {
       const pt = pontos[inverter ? count - 1 - i : i];
@@ -524,7 +558,7 @@ export class Desenho2D {
     gl.uniform2f(prog.u("uCamRot"), Math.cos(c.rotacao), Math.sin(c.rotacao));
   }
 
-  _desenharCamadas(mapa, comLuz) {
+  _desenharCamadas(mapa, comLuz, mascaraLuz = 255) {
     const gl = this.gl;
     gl.bindVertexArray(this._vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this._inst);
@@ -538,6 +572,7 @@ export class Desenho2D {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, cam.dados, 0, floats);
       for (let i = 0; i < cam.nGrupos; i++) {
         const g = cam.grupos[i];
+        if (mascaraLuz !== 255 && ((g.camadaLuz ?? 1) & mascaraLuz) === 0) continue;
         const prog = comLuz ? g.mat.comLuz : g.mat.semLuz;
         if (prog !== atual) {
           atual = prog;
@@ -563,9 +598,11 @@ export class Desenho2D {
   // quadriláteros de sombra: cada aresta de costas para a luz é prolongada para longe dela
   _volumes(luz) {
     const longe = luz.raio * 4;
+    const masc = luz.mascaraSombra ?? 255;
     let n = 0;
     for (let i = 0; i < this._nOclusores; i++) {
       const o = this._oclusores[i];
+      if (((o.camadaSombra ?? 1) & masc) === 0) continue;
       const p = o.p;
       const nv = o.n ?? 4;
       if (Math.hypot(o.x - luz.x, o.y - luz.y) > luz.raio + o.r) continue;
@@ -659,13 +696,36 @@ export class Desenho2D {
     gl.blendFunc(gl.ONE, gl.ONE);
 
     // 2a. luzes direcionais globais (sol / lua 2D)
+    let mascaraAtual = 255;
+    const prepararMascara = (masc) => {
+      const m = masc ?? 255;
+      if (m === mascaraAtual) return;
+      mascaraAtual = m;
+      gl.disable(gl.SCISSOR_TEST);
+      gl.disable(gl.STENCIL_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this._gbuffer);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this._desenharCamadas(this._camadas, true, m);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, alvo);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.bindVertexArray(null);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this._normal.t);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this._albedo.t);
+    };
+
     if (this.luzesDirecionais.size) {
       const dp = this._luzDirProg;
-      gl.useProgram(dp.p);
-      gl.uniform1i(dp.u("uAlbedo"), 0);
-      gl.uniform1i(dp.u("uNormal"), 1);
       for (const luzDir of this.luzesDirecionais) {
         if (!luzDir.visivel || luzDir.intensidade <= 0) continue;
+        prepararMascara(luzDir.mascaraLuz);
+        gl.useProgram(dp.p);
+        gl.uniform1i(dp.u("uAlbedo"), 0);
+        gl.uniform1i(dp.u("uNormal"), 1);
         const rad = (luzDir.angulo * Math.PI) / 180;
         const elev = Math.max(0.05, Number(luzDir.elevacao ?? 1.2));
         const dx = Math.cos(rad);
@@ -688,16 +748,17 @@ export class Desenho2D {
     // 2b. luzes pontuais e focos (cone) com sombras
     const lp = this._luzProg;
     const sp = this._sombraProg;
-    gl.useProgram(lp.p);
-    gl.uniform1i(lp.u("uAlbedo"), 0);
-    gl.uniform1i(lp.u("uNormal"), 1);
-    this._camaraUniforms(lp);
     const c = this.camara;
     const [meiaL, meiaH] = this.meiaVista();
     const k = Math.cos(c.rotacao);
     const s = Math.sin(c.rotacao);
     for (const luz of this.luzes) {
       if (!luz.visivel || luz.intensidade <= 0) continue;
+      prepararMascara(luz.mascaraLuz);
+      gl.useProgram(lp.p);
+      gl.uniform1i(lp.u("uAlbedo"), 0);
+      gl.uniform1i(lp.u("uNormal"), 1);
+      this._camaraUniforms(lp);
       const dx = luz.x - c.x;
       const dy = luz.y - c.y;
       const ex = ((k * dx + s * dy) / meiaL + 1) * 0.5 * w;

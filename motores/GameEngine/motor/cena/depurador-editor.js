@@ -1,5 +1,6 @@
 // O lado do jogo no depurador do editor: recebe os pedidos por mensagem e responde.
 import { tirarEcraDoAutor } from "../core/erros.js";
+import { mostrarColisoes } from "./depurador-debug.js";
 import { depuradorDaPagina } from "./depurador.js";
 
 /**
@@ -34,6 +35,8 @@ const PEDIDOS = {
    * @param {any} valor
    */
   mudar: (no, caminho, valor) => depuradorDaPagina().mudar(no, caminho, valor),
+  /** Liga ou desliga o Debug Draw 3D de colisões, áreas e hitboxes. @param {boolean} ligar */
+  colisoes: (ligar) => mostrarColisoes(depuradorDaPagina(), !!ligar),
   /** Tira o ecrã vermelho: o editor mostra o erro no painel, e por baixo vê-se como o jogo ficou. */
   mostrarOJogo() {
     tirarEcraDoAutor();

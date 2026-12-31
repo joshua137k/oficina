@@ -3,6 +3,7 @@ import { GRAUS } from "../core/mat.js";
 import { Seguidor2D } from "../extras/navegacao2d.js";
 import { P } from "./no3d.js";
 import { No2D, render2dDe } from "./no2d.js";
+import { mudouOToque } from "./toques.js";
 
 const LA = ["L", "A"];
 
@@ -22,11 +23,22 @@ class CorpoBase2D extends No2D {
       angulo: m.rot,
       dados: { no: this, nome: this.nome, caminho: this.caminho },
     });
-    this.corpo.aoTocar = (outro, comecou) => {
-      const no = outro?.dados?.no ?? null;
-      this.emitir(comecou ? "entrou" : "saiu", no, outro);
-    };
+    const corpo = this.corpo;
+    corpo.aoTocar = (outro, comecou) => this._aoTocar(corpo, outro, comecou);
     this._dito = [m.x, m.y, m.rot];
+  }
+
+  /**
+   * O corpo deste nó começou ou deixou de tocar noutro. Quem tem FormaColisao2D conta como o nó que as leva.
+   * @param {import("../core/fisica.js").Corpo} meu
+   * @param {import("../core/fisica.js").Corpo} outro
+   * @param {boolean} comecou
+   */
+  _aoTocar(meu, outro, comecou) {
+    const alvo = outro.dados?.no ?? null;
+    if (alvo?._corpoDono?.() === this) return;
+    const quem = alvo?._paiFisico ?? alvo;
+    if (mudouOToque(this, quem ?? outro, meu, outro, comecou)) this.emitir(comecou ? "entrou" : "saiu", quem, outro);
   }
 
   desconstruir() {
@@ -134,6 +146,7 @@ export class CorpoAnimado2D extends CorpoBase2D {
 
 /** Caixa, bola ou objeto 2D que cai com a gravidade e reage a empurrões. */
 export class CorpoDinamico2D extends CorpoBase2D {
+  static movePelaFisica = true;
   static descricao = "Corpo dinâmico 2D que cai com a gravidade e colide com outros corpos.";
   static props = {
     forma: P.opcao("caixa", ["caixa", "bola", "capsula"], { grupo: "Física", rotulo: "Forma" }),
@@ -254,6 +267,7 @@ export class CorpoDinamico2D extends CorpoBase2D {
 
 /** Personagem 2D com física de cápsula/caixa, gravidade, salto duplo, tempo coiote, memória de salto e controlo pronto. */
 export class Personagem2D extends CorpoBase2D {
+  static movePelaFisica = true;
   static marca = "personagem";
   static sinais = ["saltou", "aterrou"];
   static descricao =
@@ -507,6 +521,7 @@ export class Area2D extends CorpoBase2D {
  * Em vista de cima, com um nó Navegacao2D na cena, contorna paredes e volta ao posto.
  */
 export class Inimigo2D extends CorpoBase2D {
+  static movePelaFisica = true;
   static marca = "inimigo";
   static sinais = ["entrou", "saiu", "viu", "perdeu", "atacou", "ferido", "morreu"];
   static descricao =
@@ -1237,5 +1252,78 @@ export class MaoDoRato2D extends No2D {
 
   caixa2d() {
     return [0.8, 0.8];
+  }
+}
+
+/** Forma de colisão 2D filha (estilo Godot CollisionShape2D). */
+export class FormaColisao2D extends CorpoBase2D {
+  static formaColisao = true;
+  static descricao =
+    "Forma de colisão 2D filha (estilo Godot CollisionShape2D). Coloca dentro de Area2D, CorpoFixo2D ou Personagem2D para colisores compostos ou hitboxes ativáveis.";
+  static props = {
+    forma: P.opcao("caixa", ["caixa", "bola"], { grupo: "Forma", rotulo: "Forma" }),
+    tamanho: P.vetor([1, 1], { eixos: LA, min: 0.05, passo: 0.1, unidade: "m", grupo: "Forma", rotulo: "Tamanho" }),
+    raio: P.numero(0.5, { min: 0.05, passo: 0.05, unidade: "m", grupo: "Forma", rotulo: "Raio (bola)" }),
+    desligada: P.sim(false, { grupo: "Forma", rotulo: "Desligada" }),
+    sensor: P.sim(false, { grupo: "Forma", rotulo: "Só deteta (sensor)" }),
+  };
+
+  /** @type {CorpoBase2D | null} O nó que a leva, se for físico. */
+  _paiFisico;
+
+  /** Uma forma desligada não tem corpo. O pai físico guarda-se para os sinais chegarem a ele. */
+  construir() {
+    if (this.desligada) {
+      this.corpo = null;
+      return;
+    }
+    this._paiFisico = this.pai instanceof CorpoBase2D ? this.pai : null;
+    super.construir();
+  }
+
+  /**
+   * O corpo a que esta forma pertence: o primeiro nó físico acima dela.
+   * @returns {CorpoBase2D | null}
+   */
+  _corpoDono() {
+    let no = this.pai;
+    while (no && !(no instanceof CorpoBase2D)) no = no.pai;
+    return no;
+  }
+
+  /**
+   * Ignora o próprio corpo. O sinal sai na forma e, se for filha direta, também no nó que a leva.
+   * @param {import("../core/fisica.js").Corpo} meu
+   * @param {import("../core/fisica.js").Corpo} outro
+   * @param {boolean} comecou
+   */
+  _aoTocar(meu, outro, comecou) {
+    const alvo = outro.dados?.no ?? null;
+    const dono = this._corpoDono();
+    if (!alvo || (dono && (alvo === dono || alvo._corpoDono?.() === dono))) return;
+    const quem = alvo._paiFisico ?? alvo;
+    const sinal = comecou ? "entrou" : "saiu";
+    if (mudouOToque(this, quem, meu, outro, comecou)) this.emitir(sinal, quem, outro);
+    const pai = this._paiFisico;
+    if (pai && mudouOToque(pai, quem, meu, outro, comecou)) pai.emitir(sinal, quem, this);
+  }
+
+  _opcoesDoCorpo(m) {
+    const ehArea = this.pai?.constructor?.name === "Area2D";
+    const ehFixo = this.pai?.constructor?.name === "CorpoFixo2D" && !this.sensor && !ehArea;
+    const soDeteta = this.sensor || ehArea || !!this._corpoDono()?.constructor.movePelaFisica;
+    return {
+      tipo: ehFixo ? "fixo" : "cinematico",
+      forma: this.forma,
+      tamanho: [Math.abs(this.tamanho[0] * m.sx), Math.abs(this.tamanho[1] * m.sy)],
+      raio: this.raio * Math.max(Math.abs(m.sx), Math.abs(m.sy)),
+      sensor: soDeteta,
+    };
+  }
+
+  caixa2d() {
+    return this.forma === "bola"
+      ? [this.raio * 2, this.raio * 2]
+      : [Math.abs(this.tamanho[0]), Math.abs(this.tamanho[1])];
   }
 }

@@ -755,6 +755,13 @@ export class OclusorLuz2D extends No2D {
   static descricao = "Oclusor de luz 2D invisível (LightOccluder2D): projeta sombras 2D de um retângulo ou polígono.";
   static props = {
     forma: P.opcao("retangulo", ["retangulo", "poligono"], { grupo: "Oclusor", rotulo: "Forma" }),
+    camadaSombra: P.inteiro(1, {
+      min: 1,
+      max: 255,
+      grupo: "Oclusor",
+      rotulo: "Camada de sombra",
+      dica: "Máscara de bits (1..255). Só bloqueia luzes cuja «Máscara de sombra» inclua esta camada.",
+    }),
     tamanho: P.vetor([1, 1], {
       eixos: ["L", "A"],
       min: 0.05,
@@ -799,7 +806,7 @@ export class OclusorLuz2D extends No2D {
     if (!r) return;
     const m = this.mundo2d;
     if (this.forma === "retangulo") {
-      r.oclusor(m.x, m.y, Math.abs(this.tamanho[0] * m.sx), Math.abs(this.tamanho[1] * m.sy), m.rot);
+      r.oclusor(m.x, m.y, Math.abs(this.tamanho[0] * m.sx), Math.abs(this.tamanho[1] * m.sy), m.rot, this.camadaSombra);
       return;
     }
     const pts = this.verticesLocais();
@@ -811,6 +818,7 @@ export class OclusorLuz2D extends No2D {
         m.x + cos * (x * m.sx) - sin * (y * m.sy),
         m.y + sin * (x * m.sx) + cos * (y * m.sy),
       ]),
+      this.camadaSombra,
     );
   }
 }

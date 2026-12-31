@@ -140,6 +140,11 @@ export class Corpo {
   /** Corpos da mesma equipa (1 a 31) não chocam entre si; 0 choca com todos. Para as peças de uma máquina. */
   equipa(n) {
     this.mundo.w.equipa?.(this.id, n);
+    if (this._meta) {
+      this._meta.equipa = n;
+      this._meta.camadaBit = 0xffffffff;
+      this._meta.chocoMask = 0xffffffff;
+    }
     return this;
   }
   /**
@@ -148,13 +153,23 @@ export class Corpo {
    */
   camadas(sou, atravessa = []) {
     const m = this.mundo;
-    m.w.camadas?.(this.id, sou ? m.bitDaCamada(sou) : 0xffffffff, m._menos(atravessa));
+    const souBit = sou ? m.bitDaCamada(sou) : 0xffffffff;
+    const mask = m._menos(atravessa);
+    m.w.camadas?.(this.id, souBit, mask);
+    if (this._meta) {
+      this._meta.camadaBit = souBit;
+      this._meta.chocoMask = mask;
+    }
     return this;
   }
   /** Não choca com nada, até à próxima chamada de camadas() ou de equipa(). Só 3D. */
   semChoques() {
     // só está na última camada, e não choca com nenhuma
     this.mundo.w.camadas?.(this.id, 0x80000000, 0);
+    if (this._meta) {
+      this._meta.camadaBit = 0x80000000;
+      this._meta.chocoMask = 0;
+    }
     return this;
   }
   /** Massa em kg (0 se não for dinâmico; só 3D). */
@@ -393,6 +408,18 @@ export class Fisica {
       ]);
     const id = this.w.criar(p);
     const corpo = new Corpo(this, id, dados);
+    corpo._meta = {
+      tipo,
+      forma,
+      meias: forma === "caixa" ? [a, b, c] : [raio, altura / 2, raio],
+      raio,
+      altura,
+      sensor,
+      camadaBit: 0xffffffff,
+      chocoMask: 0xffffffff,
+      equipa: 0,
+      malha: false,
+    };
     this.corpos[id] = corpo;
     this._sujo = true;
     return corpo;
@@ -412,6 +439,18 @@ export class Fisica {
     if (id < 0)
       throw new Error("a malha de colisão não é válida (índices fora dos vértices ou vazia)");
     const corpo = new Corpo(this, id, dados);
+    corpo._meta = {
+      tipo: "fixo",
+      forma: "malha",
+      meias: [0, 0, 0],
+      raio: 0,
+      altura: 0,
+      sensor: false,
+      camadaBit: 0xffffffff,
+      chocoMask: 0xffffffff,
+      equipa: 0,
+      malha: true,
+    };
     this.corpos[id] = corpo;
     this._sujo = true;
     return corpo;
@@ -582,6 +621,344 @@ export class Fisica {
     return r.length
       ? { corpo: this.corpos[r[0]], distancia: r[1], normal: Array.from(r.slice(2)) }
       : null;
+  }
+
+  /** Regista uma consulta para o Debug Draw 3D no modo Jogar (quando ligado). */
+  _registoDebug(item) {
+    if (!this._gravarDebug) return;
+    const lista = (this._consultasDebug ??= []);
+    const agora = typeof performance !== "undefined" ? performance.now() : Date.now();
+    lista.push({ ...item, ateMs: agora + 350 });
+    if (lista.length > 64) lista.splice(0, lista.length - 64);
+  }
+
+  _ignorarSet(ignorar) {
+    if (!ignorar) return null;
+    const s = new Set();
+    const juntar = (x) => {
+      if (!x) return;
+      s.add(x);
+      if (x.corpo) s.add(x.corpo);
+      if (x.dados) s.add(x.dados);
+    };
+    if (Array.isArray(ignorar) || ignorar instanceof Set) for (const x of ignorar) juntar(x);
+    else juntar(ignorar);
+    return s;
+  }
+
+  _passaFiltro(c, { ignorarSet, sensores = true, fixos = false, apenas = null, atravessa = null }) {
+    if (!c?.vivo || !c._meta || c._meta.malha) return false;
+    if (c._meta.chocoMask === 0) return false;
+    if (!sensores && c._meta.sensor) return false;
+    if (fixos && c._meta.tipo !== "fixo") return false;
+    if (ignorarSet && (ignorarSet.has(c) || ignorarSet.has(c.dados) || ignorarSet.has(c.dados?.no)))
+      return false;
+    if (apenas?.length) {
+      let ok = false;
+      for (const nome of apenas) if ((c._meta.camadaBit & this.bitDaCamada(nome)) !== 0) ok = true;
+      if (!ok) return false;
+    }
+    if (atravessa?.length) {
+      for (const nome of atravessa) if ((c._meta.camadaBit & this.bitDaCamada(nome)) !== 0) return false;
+    }
+    return true;
+  }
+
+  /** Ponto mais próximo num corpo 3D (ou 2D) em relação a um ponto do mundo. */
+  _maisPertoNoCorpo(c, p) {
+    const m = c._meta;
+    const e = c.estado();
+    if (!this.d3) {
+      const dx = p[0] - e.x;
+      const dy = p[1] - e.y;
+      const ca = Math.cos(-(e.angulo || 0));
+      const sa = Math.sin(-(e.angulo || 0));
+      const lx = dx * ca - dy * sa;
+      const ly = dx * sa + dy * ca;
+      let cx = 0;
+      let cy = 0;
+      if (m.forma === "bola") {
+        const d = Math.hypot(lx, ly);
+        if (d > m.raio && d > 1e-9) {
+          cx = (lx / d) * m.raio;
+          cy = (ly / d) * m.raio;
+        } else {
+          cx = lx;
+          cy = ly;
+        }
+      } else {
+        cx = Math.max(-m.meias[0], Math.min(m.meias[0], lx));
+        cy = Math.max(-m.meias[1], Math.min(m.meias[1], ly));
+      }
+      const wx = e.x + cx * ca + cy * sa;
+      const wy = e.y - cx * sa + cy * ca;
+      const vx = p[0] - wx;
+      const vy = p[1] - wy;
+      const dist = Math.hypot(vx, vy);
+      return {
+        ponto: [wx, wy],
+        distancia: dist,
+        normal: dist > 1e-9 ? [vx / dist, vy / dist] : [0, 1],
+      };
+    }
+    const [qx, qy, qz, qw] = e.rotacao;
+    const rot = (v, inv) => {
+      const rx = inv ? -qx : qx;
+      const ry = inv ? -qy : qy;
+      const rz = inv ? -qz : qz;
+      const tx = 2 * (ry * v[2] - rz * v[1]);
+      const ty = 2 * (rz * v[0] - rx * v[2]);
+      const tz = 2 * (rx * v[1] - ry * v[0]);
+      return [
+        v[0] + qw * tx + (ry * tz - rz * ty),
+        v[1] + qw * ty + (rz * tx - rx * tz),
+        v[2] + qw * tz + (rx * ty - ry * tx),
+      ];
+    };
+    const loc = rot([p[0] - e.x, p[1] - e.y, p[2] - e.z], true);
+    let cl = [0, 0, 0];
+    if (m.forma === "caixa") {
+      cl = [
+        Math.max(-m.meias[0], Math.min(m.meias[0], loc[0])),
+        Math.max(-m.meias[1], Math.min(m.meias[1], loc[1])),
+        Math.max(-m.meias[2], Math.min(m.meias[2], loc[2])),
+      ];
+    } else if (m.forma === "bola") {
+      const d = Math.hypot(loc[0], loc[1], loc[2]);
+      cl = d > m.raio && d > 1e-9 ? loc.map((v) => (v / d) * m.raio) : [...loc];
+    } else if (m.forma === "capsula") {
+      const meiaSeg = Math.max(0, m.altura / 2 - m.raio);
+      const sy = Math.max(-meiaSeg, Math.min(meiaSeg, loc[1]));
+      const dx = loc[0];
+      const dy = loc[1] - sy;
+      const dz = loc[2];
+      const d = Math.hypot(dx, dy, dz);
+      cl =
+        d > m.raio && d > 1e-9
+          ? [(dx / d) * m.raio, sy + (dy / d) * m.raio, (dz / d) * m.raio]
+          : [...loc];
+    } else {
+      // cilindro
+      const hy = m.altura / 2;
+      const cy = Math.max(-hy, Math.min(hy, loc[1]));
+      const dr = Math.hypot(loc[0], loc[2]);
+      const s = dr > m.raio && dr > 1e-9 ? m.raio / dr : 1;
+      cl = [loc[0] * s, cy, loc[2] * s];
+    }
+    const w = rot(cl, false);
+    const ponto = [e.x + w[0], e.y + w[1], e.z + w[2]];
+    const vx = p[0] - ponto[0];
+    const vy = p[1] - ponto[1];
+    const vz = p[2] - ponto[2];
+    const dist = Math.hypot(vx, vy, vz);
+    return {
+      ponto,
+      distancia: dist,
+      normal: dist > 1e-9 ? [vx / dist, vy / dist, vz / dist] : [0, 1, 0],
+    };
+  }
+
+  /**
+   * Lista todos os corpos que se sobrepõem a uma esfera (3D) ou círculo (2D).
+   * Devolve [{ corpo, no, ponto, normal, distancia }].
+   */
+  sobrepoemEsfera(centro, raio, opcoes = {}) {
+    const ignorarSet = this._ignorarSet(opcoes.ignorar);
+    const filtro = { ...opcoes, ignorarSet };
+    if (!opcoes._semDebug) this._registoDebug({ tipo: "esfera", pos: [...centro], raio });
+    const achados = [];
+    for (const c of this.corpos) {
+      if (!this._passaFiltro(c, filtro)) continue;
+      const r = this._maisPertoNoCorpo(c, centro);
+      if (r.distancia <= raio) {
+        achados.push({
+          corpo: c,
+          no: c.dados?.no ?? c.dados ?? null,
+          ponto: r.ponto,
+          normal: r.normal,
+          distancia: r.distancia,
+        });
+      }
+    }
+    achados.sort((a, b) => a.distancia - b.distancia);
+    return achados;
+  }
+
+  /** Alias 2D de sobrepoemEsfera. */
+  sobrepoemCirculo(centro, raio, opcoes = {}) {
+    return this.sobrepoemEsfera(centro, raio, opcoes);
+  }
+
+  /**
+   * Lista todos os corpos que se sobrepõem a uma caixa centrada em «centro» com «tamanho» ([L, A, P] ou [L, A]).
+   */
+  sobrepoemCaixa(centro, tamanho, opcoes = {}) {
+    const ignorarSet = this._ignorarSet(opcoes.ignorar);
+    const filtro = { ...opcoes, ignorarSet };
+    const hx = tamanho[0] / 2;
+    const hy = tamanho[1] / 2;
+    const hz = this.d3 ? (tamanho[2] ?? tamanho[0]) / 2 : 0;
+    if (!opcoes._semDebug)
+      this._registoDebug({ tipo: "caixa", pos: [...centro], tamanho: this.d3 ? [hx * 2, hy * 2, hz * 2] : [hx * 2, hy * 2] });
+    const achados = [];
+    for (const c of this.corpos) {
+      if (!this._passaFiltro(c, filtro)) continue;
+      const e = c.estado();
+      const pontoNaCaixa = this.d3
+        ? [
+            Math.max(centro[0] - hx, Math.min(centro[0] + hx, e.x)),
+            Math.max(centro[1] - hy, Math.min(centro[1] + hy, e.y)),
+            Math.max(centro[2] - hz, Math.min(centro[2] + hz, e.z)),
+          ]
+        : [
+            Math.max(centro[0] - hx, Math.min(centro[0] + hx, e.x)),
+            Math.max(centro[1] - hy, Math.min(centro[1] + hy, e.y)),
+          ];
+      const r = this._maisPertoNoCorpo(c, pontoNaCaixa);
+      if (r.distancia <= 1e-4) {
+        achados.push({
+          corpo: c,
+          no: c.dados?.no ?? c.dados ?? null,
+          ponto: r.ponto,
+          normal: r.normal,
+          distancia: this.d3
+            ? Math.hypot(e.x - centro[0], e.y - centro[1], e.z - centro[2])
+            : Math.hypot(e.x - centro[0], e.y - centro[1]),
+        });
+      }
+    }
+    achados.sort((a, b) => a.distancia - b.distancia);
+    return achados;
+  }
+
+  /** Lista todos os corpos que se sobrepõem a uma cápsula vertical (3D). */
+  sobrepoemCapsula(centro, raio, altura, opcoes = {}) {
+    const meia = Math.max(0, altura / 2 - raio);
+    const ignorarSet = this._ignorarSet(opcoes.ignorar);
+    const filtro = { ...opcoes, ignorarSet };
+    this._registoDebug({ tipo: "capsula", pos: [...centro], raio, altura });
+    const achados = [];
+    for (const c of this.corpos) {
+      if (!this._passaFiltro(c, filtro)) continue;
+      const e = c.estado();
+      const py = Math.max(centro[1] - meia, Math.min(centro[1] + meia, e.y));
+      const r = this._maisPertoNoCorpo(c, [centro[0], py, centro[2]]);
+      if (r.distancia <= raio) {
+        achados.push({
+          corpo: c,
+          no: c.dados?.no ?? c.dados ?? null,
+          ponto: r.ponto,
+          normal: r.normal,
+          distancia: r.distancia,
+        });
+      }
+    }
+    achados.sort((a, b) => a.distancia - b.distancia);
+    return achados;
+  }
+
+  /**
+   * Consulta genérica de sobreposição:
+   * fisica.sobrepoem({ forma: "bola"|"caixa"|"capsula", pos, raio, tamanho, altura, ...opcoes })
+   */
+  sobrepoem({ forma = "bola", pos = [0, 0, 0], raio = 0.5, tamanho = [1, 1, 1], altura = 1.8, ...opcoes } = {}) {
+    if (forma === "caixa") return this.sobrepoemCaixa(pos, tamanho, opcoes);
+    if (forma === "capsula" && this.d3) return this.sobrepoemCapsula(pos, raio, altura, opcoes);
+    return this.sobrepoemEsfera(pos, raio, opcoes);
+  }
+
+  /**
+   * Varre uma esfera (3D) ou círculo (2D) de «de» até «ate».
+   * Devolve o primeiro impacto { corpo, no, ponto, normal, distancia, fracao } ou null (ou lista se todos: true).
+   */
+  varrerEsfera(de, ate, raio, opcoes = {}) {
+    this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], raio });
+    return this._varrer(de, ate, opcoes, {
+      passo: Math.max(0.05, raio * 0.45),
+      alcance: () => raio,
+      sobrepor: (p, op) => this.sobrepoemEsfera(p, raio, op),
+    });
+  }
+
+  /** Varre uma caixa de «de» até «ate». */
+  varrerCaixa(de, ate, tamanho, opcoes = {}) {
+    const lados = this.d3 ? [tamanho[0], tamanho[1], tamanho[2] ?? tamanho[0]] : [tamanho[0], tamanho[1]];
+    this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], tamanho: [...tamanho] });
+    return this._varrer(de, ate, opcoes, {
+      passo: Math.max(0.05, Math.min(...lados) * 0.45),
+      alcance: (direcao) => direcao.reduce((soma, v, i) => soma + (Math.abs(v) * lados[i]) / 2, 0),
+      sobrepor: (p, op) => this.sobrepoemCaixa(p, tamanho, op),
+    });
+  }
+
+  /**
+   * O que os dois varrimentos têm em comum: amostra a forma ao longo do caminho e junta o que a linha do meio apanha.
+   * As malhas contam sempre que estejam à frente, salvo com «apenas», que escolhe o que se deteta.
+   * O resto que a linha do meio apanha só conta se as amostras não viram nada (um alvo fino entre duas), ou com «todos».
+   * @param {number[]} de
+   * @param {number[]} ate
+   * @param {object} opcoes
+   * @param {{ passo: number, alcance: (direcao: number[]) => number, sobrepor: (p: number[], op: object) => object[] }} forma
+   */
+  _varrer(de, ate, opcoes, { passo, alcance, sobrepor }) {
+    const delta = (this.d3 ? [0, 1, 2] : [0, 1]).map((i) => ate[i] - de[i]);
+    const comp = Math.hypot(...delta);
+    const passos = Math.max(1, Math.min(64, Math.ceil(comp / passo)));
+    const op = { ...opcoes, sensores: opcoes.sensores ?? false, _semDebug: true };
+    const vistos = new Set();
+    const hits = [];
+    for (let i = 0; i <= passos && (opcoes.todos || !hits.length); i++) {
+      const fracao = i / passos;
+      for (const h of sobrepor(delta.map((v, k) => de[k] + v * fracao), op)) {
+        if (vistos.has(h.corpo)) continue;
+        vistos.add(h.corpo);
+        hits.push({ ...h, fracao, distancia: fracao * comp });
+      }
+    }
+    if (this.d3 && comp > 1e-6) {
+      const direcao = delta.map((v) => v / comp);
+      const linha = { de, direcao, comp, alcance: alcance(direcao), ignorar: opcoes.ignorar };
+      const fixo = opcoes.apenas?.length
+        ? null
+        : this._naLinhaDoMeio(linha, { fixos: true, atravessa: opcoes.atravessa });
+      if (fixo?.corpo._meta?.malha) {
+        hits.push(fixo);
+        vistos.add(fixo.corpo);
+      }
+      if (opcoes.todos || !hits.length) {
+        const solto = this._naLinhaDoMeio(linha, opcoes.atravessa || opcoes.fixos ? opcoes : null);
+        if (solto && !vistos.has(solto.corpo)) hits.push(solto);
+      }
+    }
+    hits.sort((a, b) => a.distancia - b.distancia);
+    return opcoes.todos ? hits : (hits[0] ?? null);
+  }
+
+  /**
+   * O primeiro corpo na linha do meio de um varrimento, na forma dos impactos.
+   * @param {{ de: number[], direcao: number[], comp: number, alcance: number, ignorar?: object }} linha
+   *   direcao com comprimento 1, comp é quanto a forma anda, alcance vai do centro à frente dela.
+   * @param {object | null} filtro O de raio().
+   */
+  _naLinhaDoMeio({ de, direcao, comp, alcance, ignorar }, filtro) {
+    const corpo = ignorar?.corpo ?? (ignorar?.id !== undefined ? ignorar : null);
+    const r = this.raio(de, direcao, comp + alcance, corpo, filtro);
+    if (!r?.corpo) return null;
+    const distancia = Math.max(0, r.distancia - alcance);
+    return {
+      corpo: r.corpo,
+      no: r.corpo.dados?.no ?? r.corpo.dados ?? null,
+      ponto: direcao.map((v, i) => de[i] + v * r.distancia),
+      normal: r.normal,
+      distancia,
+      fracao: Math.min(1, distancia / comp),
+    };
+  }
+
+  /** Varrimento genérico: fisica.varrer({ forma: "bola"|"caixa", de, ate, raio, tamanho, ...opcoes }). */
+  varrer({ forma = "bola", de, ate, raio = 0.5, tamanho = [1, 1, 1], ...opcoes } = {}) {
+    if (forma === "caixa") return this.varrerCaixa(de, ate, tamanho, opcoes);
+    return this.varrerEsfera(de, ate, raio, opcoes);
   }
 
   limpar() {

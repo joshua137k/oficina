@@ -873,13 +873,37 @@ function desenharMarcas() {
           g.restore();
         }
       }
+      if (n.constructor.formaColisao && n.matriz && !sel.has(n)) {
+        const corF = n.desligada
+          ? "#ff6b7288"
+          : n.pai instanceof C.Area || n.sensor
+            ? "#66e0c299"
+            : (n.corDebug || CORES.fisica) + "99";
+        forma(n, corF);
+      }
       n.filhos.forEach(ver);
     };
     ver(raiz);
   }
   for (const n of sel) {
     if (!n.matriz) continue;
-    if (n.constructor.fisico) forma(n, n instanceof C.Area ? CORES.area : CORES.fisica);
+    if (n.constructor.fisico) {
+      const temFilhas = !n.constructor.formaColisao && n.filhos?.some((f) => f.constructor.formaColisao);
+      if (!temFilhas) {
+        const corF = n.constructor.formaColisao
+          ? n.desligada
+            ? "#ff6b72"
+            : n.pai instanceof C.Area || n.sensor
+              ? CORES.area
+              : n.corDebug || CORES.fisica
+          : n instanceof C.Area
+            ? CORES.area
+            : CORES.fisica;
+        forma(n, corF);
+      }
+    }
+    if (sel.size === 1 && n.constructor.fisico) desenharPegasForma(n);
+    else if (sel.size !== 1) pegasForma = [];
     const l = n === raiz ? null : limitesDe(n);
     if (l) {
       const [a, b] = l;
@@ -1095,6 +1119,146 @@ function desenharGizmo() {
     g.fillText(t, p.x + 23, p.y + 34);
   }
 }
+let pegasForma = [];
+let pegaFormaAtiva = null;
+let sobrePega = null;
+
+/** Calcula e desenha pegas laranjas arrastáveis para editar o tamanho de uma FormaColisao/Fisico na Vista 3D. */
+function desenharPegasForma(n) {
+  pegasForma = [];
+  if (!n || !n.constructor?.fisico || !n.matriz) return;
+  if (!n.constructor.formaColisao && n.filhos?.some((f) => f.constructor.formaColisao)) return;
+  const m = n.matriz;
+  const t = n.tamanho;
+  const c = n.centro ?? [0, 0, 0];
+  const X = contas.direcao(m, [1, 0, 0]);
+  const Y = contas.direcao(m, [0, 1, 0]);
+  const Z = contas.direcao(m, [0, 0, 1]);
+  const sx = norma(X) || 1;
+  const sy = norma(Y) || 1;
+  const sz = norma(Z) || 1;
+  const ux = unit(X);
+  const uy = unit(Y);
+  const uz = unit(Z);
+  const origem = ponto(m, c);
+  const defs =
+    n.forma === "caixa"
+      ? [
+          { eixo: 0, sinal: 1, dir: ux, dist: (t[0] / 2) * sx, esc: sx, rotulo: "L" },
+          { eixo: 0, sinal: -1, dir: ux.map((v) => -v), dist: (t[0] / 2) * sx, esc: sx, rotulo: "L" },
+          { eixo: 1, sinal: 1, dir: uy, dist: (t[1] / 2) * sy, esc: sy, rotulo: "A" },
+          { eixo: 1, sinal: -1, dir: uy.map((v) => -v), dist: (t[1] / 2) * sy, esc: sy, rotulo: "A" },
+          { eixo: 2, sinal: 1, dir: uz, dist: (t[2] / 2) * sz, esc: sz, rotulo: "P" },
+          { eixo: 2, sinal: -1, dir: uz.map((v) => -v), dist: (t[2] / 2) * sz, esc: sz, rotulo: "P" },
+        ]
+      : n.forma === "bola"
+        ? [
+            { eixo: 0, sinal: 1, dir: ux, dist: (t[0] / 2) * sx, esc: sx, simetrico: true, rotulo: "Ø" },
+            { eixo: 1, sinal: 1, dir: uy, dist: (t[0] / 2) * sx, esc: sx, simetrico: true, rotulo: "Ø" },
+          ]
+        : [
+            { eixo: 0, sinal: 1, dir: ux, dist: (t[0] / 2) * sx, esc: sx, simetrico: true, rotulo: "Ø" },
+            { eixo: 1, sinal: 1, dir: uy, dist: (t[1] / 2) * sy, esc: sy, simetrico: true, rotulo: "A" },
+            { eixo: 1, sinal: -1, dir: uy.map((v) => -v), dist: (t[1] / 2) * sy, esc: sy, simetrico: true, rotulo: "A" },
+          ];
+
+  for (let idx = 0; idx < defs.length; idx++) {
+    const d = defs[idx];
+    const p3 = soma(origem, d.dir, d.dist);
+    const p2 = ecra(p3);
+    if (!p2) continue;
+    const ativa =
+      (pegaFormaAtiva && pegaFormaAtiva.idx === idx) ||
+      (sobrePega && sobrePega.idx === idx);
+    g.save();
+    g.translate(p2.x, p2.y);
+    g.rotate(Math.PI / 4);
+    const tam = ativa ? 5.5 : 4.2;
+    g.fillStyle = ativa ? "#ffd166" : "#ffa64d";
+    g.strokeStyle = "#171a20";
+    g.lineWidth = 1.5;
+    g.fillRect(-tam, -tam, tam * 2, tam * 2);
+    g.strokeRect(-tam, -tam, tam * 2, tam * 2);
+    g.restore();
+    pegasForma.push({ idx, n, p3, x: p2.x, y: p2.y, ...d });
+  }
+  if (pegaFormaAtiva?.texto) {
+    const p = ecra(pegaFormaAtiva.p3) ?? { x: pegaFormaAtiva.x, y: pegaFormaAtiva.y };
+    g.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+    const l = g.measureText(pegaFormaAtiva.texto).width;
+    g.fillStyle = "#14181fe8";
+    g.fillRect(p.x + 14, p.y - 12, l + 14, 22);
+    g.fillStyle = "#ffa64d";
+    g.fillText(pegaFormaAtiva.texto, p.x + 21, p.y + 3);
+  }
+}
+
+const naPegaForma = (x, y) =>
+  pegasForma.findLast((p) => Math.hypot(p.x - x, p.y - y) < 10) ?? null;
+
+function comecarPegaForma(pega, x, y) {
+  const n = pega.n;
+  const r = raioDoRato(x, y);
+  pegaFormaAtiva = {
+    ...pega,
+    t0: noEixo(r, pega.p3, pega.dir),
+    antesTamanho: [...n.tamanho],
+    antesCentro: [...(n.centro ?? [0, 0, 0])],
+    mexeu: false,
+    texto: "",
+  };
+}
+
+function arrastarPegaForma(x, y, ctrl, shift) {
+  const a = pegaFormaAtiva;
+  if (!a) return;
+  const r = raioDoRato(x, y);
+  let delta = (noEixo(r, a.p3, a.dir) - a.t0) / a.esc;
+  if (encaixe !== ctrl) delta = arred(delta, passos.mover);
+  if (Math.abs(delta) > 1e-4) a.mexeu = true;
+  const n = a.n;
+  const novoTam = [...a.antesTamanho];
+  const novoCen = [...a.antesCentro];
+  const sim = a.simetrico || shift;
+  const limpa = (v) => +v.toFixed(3);
+  if (n.forma === "bola") {
+    const d = Math.max(0.05, limpa(a.antesTamanho[0] + delta * 2));
+    novoTam[0] = novoTam[1] = novoTam[2] = d;
+    a.texto = `Ø ${d.toFixed(2)} m`;
+  } else if (n.forma !== "caixa" && a.eixo === 0) {
+    const d = Math.max(0.05, limpa(a.antesTamanho[0] + delta * 2));
+    novoTam[0] = novoTam[2] = d;
+    a.texto = `Ø ${d.toFixed(2)} m`;
+  } else if (sim) {
+    const d = Math.max(0.05, limpa(a.antesTamanho[a.eixo] + delta * 2));
+    novoTam[a.eixo] = d;
+    a.texto = `${a.rotulo} ${d.toFixed(2)} m`;
+  } else {
+    const d = Math.max(0.05, limpa(a.antesTamanho[a.eixo] + delta));
+    const real = d - a.antesTamanho[a.eixo];
+    novoTam[a.eixo] = d;
+    novoCen[a.eixo] = limpa(a.antesCentro[a.eixo] + (real / 2) * a.sinal);
+    a.texto = `${a.rotulo} ${d.toFixed(2)} m`;
+  }
+  n.tamanho = novoTam;
+  n.centro = novoCen;
+}
+
+function acabarPegaForma(cancelar = false) {
+  const a = pegaFormaAtiva;
+  pegaFormaAtiva = null;
+  if (!a) return;
+  if (cancelar || !a.mexeu) {
+    a.n.tamanho = a.antesTamanho;
+    a.n.centro = a.antesCentro;
+    return;
+  }
+  vista.ao.formaMudou?.(a.n._id, {
+    antes: { tamanho: a.antesTamanho, centro: a.antesCentro },
+    depois: { tamanho: [...a.n.tamanho], centro: [...a.n.centro] },
+  });
+}
+
 function noGizmo(x, y) {
   if (!giz) return null;
   const seg = ({ a, b }) => {
@@ -1524,10 +1688,14 @@ canvas.addEventListener("pointerdown", (e) => {
     gesto = { tipo: e.shiftKey ? "pan" : e.ctrlKey ? "zoom" : "orbita" };
   else if (e.button === 2) gesto = { tipo: "voar", mexeu: 0 };
   else {
-    const k = pincel ? null : noGizmo(x, y);
+    const pf = pincel ? null : naPegaForma(x, y);
+    const k = pincel || pf ? null : noGizmo(x, y);
     if (pincel) {
       rato = { x, y, shift: e.shiftKey, ctrl: e.ctrlKey };
       gesto = comecarTraco(x, y) ? { tipo: "esculpir" } : { tipo: "clique", x, y, junta: false };
+    } else if (pf) {
+      comecarPegaForma(pf, x, y);
+      gesto = { tipo: "pegaForma" };
     } else if (k) {
       comecarArrasto(k, x, y);
       gesto = { tipo: "gizmo" };
@@ -1548,14 +1716,16 @@ canvas.addEventListener("pointermove", (e) => {
     }
   }
   if (!gesto) {
-    sobre = noGizmo(x, y);
-    canvas.style.cursor = sobre ? "grab" : "";
+    sobrePega = naPegaForma(x, y);
+    sobre = sobrePega ? null : noGizmo(x, y);
+    canvas.style.cursor = sobrePega ? "grab" : sobre ? "grab" : "";
     return;
   }
   const dx = x - gesto.px;
   const dy = y - gesto.py;
   gesto.px = x;
   gesto.py = y;
+  if (gesto.tipo === "pegaForma") return arrastarPegaForma(x, y, e.ctrlKey, e.shiftKey);
   if (gesto.tipo === "gizmo") return arrastar(x, y, e.ctrlKey);
   if (gesto.tipo === "clique" && Math.hypot(x - gesto.x, y - gesto.y) > 5) gesto.tipo = "orbita";
   if (gesto.tipo === "orbita") {
@@ -1586,6 +1756,7 @@ const soltar = (e) => {
   const q = gesto;
   gesto = null;
   if (q?.tipo === "esculpir") acabarTraco();
+  if (q?.tipo === "pegaForma") acabarPegaForma();
   if (q?.tipo === "gizmo") acabarArrasto();
   if (q?.tipo === "clique" && poses.aberto) poses.carregar(q.x, q.y);
   else if (q?.tipo === "clique") {
@@ -1604,6 +1775,7 @@ canvas.addEventListener("pointerup", soltar);
 canvas.addEventListener("pointercancel", () => {
   gesto = null;
   if (traco) acabarTraco();
+  acabarPegaForma(true);
   acabarArrasto(true);
 });
 canvas.addEventListener("pointerleave", () => {
@@ -2788,6 +2960,7 @@ if (parent !== window) {
     "escolher",
     "transformar",
     "transformou",
+    "formaMudou",
     "menu",
     "tecla",
     "importar",

@@ -173,6 +173,8 @@ export function paraEscrever(p, caminho) {
     );
   return f;
 }
+const E_GUIAO = /\bexport\s+default\s+class(?:\s+[\p{L}\p{N}_$]+)?\s+extends\s+Guiao\b/u;
+
 export function ficheiros(p) {
   const saida = [];
   const ver = (d, prefixo) => {
@@ -183,7 +185,18 @@ export function ficheiros(p) {
       if (e.isDirectory()) {
         saida.push({ caminho: c, pasta: true });
         if (saida.length < 5000) ver(join(d, e.name), c + "/");
-      } else saida.push({ caminho: c, tamanho: statSync(join(d, e.name)).size });
+      } else {
+        const caminhoReal = join(d, e.name);
+        const item = { caminho: c, tamanho: statSync(caminhoReal).size };
+        if (c.startsWith("guioes/") && c.endsWith(".js")) {
+          try {
+            item.guiao = E_GUIAO.test(readFileSync(caminhoReal, "utf8"));
+          } catch {
+            item.guiao = false;
+          }
+        }
+        saida.push(item);
+      }
     }
   };
   ver(p.pasta, "");

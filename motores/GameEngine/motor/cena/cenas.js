@@ -14,11 +14,12 @@ import {
   Particulas,
   Sol,
 } from "./visuais.js";
-import { Area, CorpoAnimado, CorpoDinamico, CorpoFixo, Personagem } from "./corpos.js";
+import { Area, CorpoAnimado, CorpoDinamico, CorpoFixo, FormaColisao, Personagem } from "./corpos.js";
 import { Junta, MaoDoRato } from "./juntas.js";
 import { Animador } from "./animador.js";
 import { ArvoreDeAnimacao } from "./estados.js";
 import { PesNoChao } from "./pes-no-chao.js";
+import { PrenderOsso } from "./prender-osso.js";
 import { MaoAgarra } from "./mao-agarra.js";
 import { OlharPara } from "./olhar-para.js";
 import { OssoComMola } from "./osso-com-mola.js";
@@ -46,7 +47,7 @@ import { Liquido } from "./liquido.js";
 import { TIPOS_DE_INTERFACE } from "./interface.js";
 import { No3D } from "./no3d.js";
 import { No2D } from "./no2d.js";
-import { Camara2D, Forma2D, Luz2D, LuzDirecional2D, Mapa2D, Sprite2D } from "./visuais2d.js";
+import { Camara2D, Forma2D, Luz2D, LuzDirecional2D, Mapa2D, Painel9Partes2D, Sprite2D } from "./visuais2d.js";
 import { SpriteAnimado2D } from "./sprite2d-animado.js";
 import { Ambiente2D, Linha2D, OclusorLuz2D, Particulas2D, Poligono2D, Rasto2D, Texto2D } from "./efeitos2d.js";
 import { Caminho2D, Marcador2D, Paralaxe2D, Projetil2D, Raio2D, SeguirCaminho2D, Som2D } from "./jogo2d-extras.js";
@@ -57,6 +58,7 @@ import {
   CorpoAnimado2D,
   CorpoDinamico2D,
   CorpoFixo2D,
+  FormaColisao2D,
   Inimigo2D,
   Junta2D,
   MaoDoRato2D,
@@ -76,6 +78,7 @@ export const TIPOS = new Map(
     No2D,
     Sprite2D,
     SpriteAnimado2D,
+    Painel9Partes2D,
     Forma2D,
     Poligono2D,
     Camara2D,
@@ -99,6 +102,7 @@ export const TIPOS = new Map(
     Personagem2D,
     Inimigo2D,
     Area2D,
+    FormaColisao2D,
     Junta2D,
     MaoDoRato2D,
     Raio2D,
@@ -138,6 +142,7 @@ export const TIPOS = new Map(
     CorpoAnimado,
     Personagem,
     Area,
+    FormaColisao,
     Junta,
     MaoDoRato,
     Raio,
@@ -151,6 +156,7 @@ export const TIPOS = new Map(
     Animador,
     ArvoreDeAnimacao,
     PesNoChao,
+    PrenderOsso,
     MaoAgarra,
     OlharPara,
     OssoComMola,
@@ -175,6 +181,7 @@ export const GRUPOS_DE_TIPOS = {
   "2D · Visuais e luz": [
     "Sprite2D",
     "SpriteAnimado2D",
+    "Painel9Partes2D",
     "Forma2D",
     "Poligono2D",
     "Mapa2D",
@@ -195,6 +202,7 @@ export const GRUPOS_DE_TIPOS = {
     "Personagem2D",
     "Inimigo2D",
     "Area2D",
+    "FormaColisao2D",
     "Junta2D",
     "MaoDoRato2D",
     "Raio2D",
@@ -222,12 +230,13 @@ export const GRUPOS_DE_TIPOS = {
     "CorpoAnimado",
     "Personagem",
     "Area",
+    "FormaColisao",
     "Junta",
     "MaoDoRato",
     "Raio",
   ],
   Inimigos: ["Inimigo", "Multidao", "Navegacao", "ObstaculoNav", "Escada", "Ligacao", "Projetil"],
-  "Ossos do modelo": ["PesNoChao", "MaoAgarra", "OlharPara", "OssoComMola", "RostoVivo", "Ragdoll"],
+  "Ossos do modelo": ["PrenderOsso", "PesNoChao", "MaoAgarra", "OlharPara", "OssoComMola", "RostoVivo", "Ragdoll"],
   "Som e tempo": ["Animador", "ArvoreDeAnimacao", "Som", "Temporizador", "SincronizadorRede"],
   Interface: ["Ecra", "Painel", "Texto", "TextoRico", "Imagem", "Botao", "Barra", "Janela", "Letreiro", "Seguidor3D", "Carta", "Tabela"],
   "Arrumar a interface": ["Linha", "Coluna", "Grelha", "Margens", "Centro", "Lista", "Separadores", "Repetidor"],

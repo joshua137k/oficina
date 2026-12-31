@@ -274,7 +274,9 @@ export function painelMovimentos(acoes) {
   function desenhar(mensagem = null) {
     const n = noDe();
     const titulo = n?.nome ?? nomeDe(M.alvo.ficheiro);
+    const abas = acoes.abasAnimacao?.("movimentos", M.alvo?.id);
     barra.replaceChildren(
+      ...(abas ? [abas, el("span.risca")] : []),
       icone("personagem"),
       el("strong.quem-anima", { title: M.alvo.ficheiro }, titulo),
     );

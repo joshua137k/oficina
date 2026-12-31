@@ -39,7 +39,7 @@ const DE_TODOS = new Set(Object.keys(new NoCena()));
 /** O que o motor põe em cada guião. */
 const DO_MOTOR = new Set(["no", "ficheiro", "_desligado"]);
 /** Destas propriedades só se mostra o resumo: têm editores próprios, que precisam da cena aberta. */
-const SO_VER = new Set(["animacoes", "grafo", "quadros", "materiais", "formas"]);
+const SO_VER = new Set(["animacoes", "eventosAnimacao", "grafo", "quadros", "materiais", "formas"]);
 /** O que o editor precisa de saber de uma propriedade para mostrar o campo dela. */
 const DO_ESQUEMA = [
   "rotulo",

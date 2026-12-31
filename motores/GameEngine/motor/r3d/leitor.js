@@ -36,6 +36,8 @@ export class Leitor {
   tempo = 0;
   /** @type {boolean} */
   acabou = false;
+  /** @type {number} Quantas vezes tocar() começou um clip do início: distingue um recomeço de uma volta. */
+  arranques = 0;
   /** @type {boolean} */
   ciclo = true;
   /** @type {number} */
@@ -107,6 +109,7 @@ export class Leitor {
     this.animacao = nome;
     this.tempo = 0;
     this.acabou = false;
+    this.arranques++;
     return true;
   }
 

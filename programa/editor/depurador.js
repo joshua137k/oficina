@@ -82,6 +82,12 @@ export class Depurador {
       dica: "Ver e mudar os nós do jogo que está a correr",
       premido: false,
     });
+    this.verColisoes = lembrar.ler("depuradorColisoes", false);
+    /** @type {HTMLButtonElement} */
+    this.botaoColisoes = botao("Colisões", () => this.alternarColisoes(!this.verColisoes), {
+      dica: "Desenhar formas de colisão, áreas e hitboxes ao vivo sobre o jogo",
+      premido: this.verColisoes,
+    });
     /** @type {HTMLElement} */
     this.nota = el("span.fraco", { role: "status" });
     /** @type {HTMLElement[]} */
@@ -89,9 +95,18 @@ export class Depurador {
       this.botaoParar,
       this.botaoPasso,
       this.escolhaDaVelocidade,
+      this.botaoColisoes,
       this.botaoPainel,
       this.nota,
     ];
+  }
+
+  /** @param {boolean} ligar */
+  alternarColisoes(ligar) {
+    this.verColisoes = !!ligar;
+    lembrar.por("depuradorColisoes", this.verColisoes);
+    this.botaoColisoes.setAttribute("aria-pressed", String(this.verColisoes));
+    if (this.vivo) this.mandar("colisoes", this.verColisoes);
   }
 
   criarPainel() {
@@ -146,6 +161,7 @@ export class Depurador {
   acordar() {
     if (this.vivo) return;
     this.vivo = true;
+    if (this.verColisoes) this.mandar("colisoes", true);
     this.perguntar();
   }
 

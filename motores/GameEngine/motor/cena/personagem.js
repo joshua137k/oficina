@@ -10,6 +10,7 @@ import { Voo, contaDoSalto, Subida, agarrarEscada } from "./travessias.js";
 export class Personagem extends Fisico {
   static juntavel = false;
   static mexe = true;
+  static movePelaFisica = true;
   static descricao =
     "Boneco que anda, corre e salta sem atravessar paredes. Os filhos (o modelo) vão com ele e as animações trocam sozinhas.";
   static props = {

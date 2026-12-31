@@ -78,7 +78,24 @@ export function juntarNo() {
       });
       encher();
       setTimeout(() => q.focus());
-      return [q, nota, caixa];
+      const temPersonagem =
+        E.tipos.tipos.Personagem && E.tipos.tipos.Modelo && E.tipos.tipos.ArvoreDeAnimacao;
+      const rapido = temPersonagem
+        ? el(
+            "button.modelo-rapido",
+            { type: "button", onclick: () => fechar("__personagem_completo__") },
+            icone("personagem"),
+            el(
+              "span",
+              el("strong", "Personagem completo (estilo Godot)"),
+              el(
+                "small",
+                "Cria Personagem com Modelo, Animador e ArvoreDeAnimacao separados e ligados.",
+              ),
+            ),
+          )
+        : "";
+      return [q, rapido, nota, caixa];
     },
     { pe: (fechar) => botao("Cancelar", () => fechar(), { classe: "cheio" }) },
   );

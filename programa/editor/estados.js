@@ -27,7 +27,7 @@ const TIPO = "ArvoreDeAnimacao";
 const NOME_DE_VALOR = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 const PALAVRAS = new Set(["e", "ou", "nao", "não", "sim", "true", "false"]);
 
-export function painelEstados() {
+export function painelEstados(acoes) {
   const painel = {
     /** @type {number | null} O nó que se vê. */
     id: null,
@@ -284,8 +284,9 @@ export function painelEstados() {
     const { camadas = [] } = grafoDe();
     const titulo = el("strong.quem-anima", { title: "A árvore que este quadro mostra" }, no.nome);
     const fecha = botao("", fechar, { icone: "fechar", dica: "Fechar os estados" });
+    const abas = acoes?.abasAnimacao?.("estados", painel.id);
     if (!camadas.length) {
-      barra.replaceChildren(icone("estados"), titulo, el("span.cresce"), fecha);
+      barra.replaceChildren(...(abas ? [abas, el("span.risca")] : []), icone("estados"), titulo, el("span.cresce"), fecha);
       return;
     }
     const camada = el(
@@ -294,6 +295,7 @@ export function painelEstados() {
       camadas.map(({ nome }, qual) => el("option", { selected: qual === painel.qualCamada }, nome)),
     );
     barra.replaceChildren(
+      ...(abas ? [abas, el("span.risca")] : []),
       icone("estados"),
       titulo,
       camada,

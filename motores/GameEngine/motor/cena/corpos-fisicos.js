@@ -2,6 +2,7 @@
 import { P, No3D } from "./no3d.js";
 import { partes, eixoDeQuat, compor } from "./contas.js";
 import { ligarContactos } from "./visuais.js";
+import { mudouOToque } from "./toques.js";
 import { MedidaInvalida } from "../core/fisica.js";
 
 const FORMA = {
@@ -99,12 +100,30 @@ export class Fisico extends No3D {
       return null;
     }
     if (this.equipa || this.camada || this.atravessa) this._porCamadas(c);
-    return ligarContactos(c);
+    ligarContactos(c);
+    c.aoTocar = (outro, comecou) => this._aoTocar(c, outro, comecou);
+    return c;
+  }
+  /**
+   * O corpo deste nó começou ou deixou de tocar noutro. Quem tem FormaColisao conta como o nó que as leva.
+   * @param {import("../core/fisica.js").Corpo} meu
+   * @param {import("../core/fisica.js").Corpo} outro
+   * @param {boolean} comecou
+   */
+  _aoTocar(meu, outro, comecou) {
+    const alvo = outro.dados;
+    if (this.libertado || !alvo || alvo._corpoDono?.() === this) return;
+    const quem = alvo._paiFisico ?? alvo;
+    if (mudouOToque(this, quem, meu, outro, comecou)) this.emitir(comecou ? "entrou" : "saiu", quem);
   }
   /** Com o que choca, como dizem as propriedades. @param {import("../core/fisica.js").Corpo | null} corpo */
   _porCamadas(corpo) {
     if (this.equipa) corpo?.equipa(this.equipa);
     else corpo?.camadas(this.camada.trim(), nomes(this.atravessa));
+  }
+  /** Este nó tem filhos FormaColisao (estilo Godot)? */
+  _temFormasFilhas() {
+    return this.filhos.some((f) => f.constructor.formaColisao);
   }
   desconstruir() {
     this.corpo?.remover();
@@ -163,6 +182,7 @@ export class CorpoFixo extends Fisico {
     ressalto: P.numero(0, { grupo: "Física", min: 0, max: 1, passo: 0.05 }),
   };
   construir() {
+    if (this._temFormasFilhas()) return;
     this.corpo = this._criarCorpo("fixo", { atrito: this.atrito, ressalto: this.ressalto });
   }
 }
@@ -170,6 +190,7 @@ export class CorpoFixo extends Fisico {
 export class CorpoDinamico extends Fisico {
   static juntavel = false;
   static mexe = true;
+  static movePelaFisica = true;
   static descricao = "Um objeto que cai, rola e leva empurrões. Os filhos vão com ele.";
   static props = {
     densidade: P.numero(1, {
@@ -294,6 +315,7 @@ export class CorpoAnimado extends Fisico {
     "Plataforma ou porta: mexe-a pelo guião (this.no.pos) e ela empurra o que encontrar. Não roda na física.";
   static props = { atrito: P.numero(0.8, { grupo: "Física", min: 0, max: 2, passo: 0.05 }) };
   construir() {
+    if (this._temFormasFilhas()) return;
     this.corpo = this._criarCorpo("cinematico", { atrito: this.atrito });
   }
   _passo(dt) {
@@ -310,7 +332,8 @@ export class Area extends Fisico {
   static props = { ativa: P.sim(true, { grupo: "Física" }) };
   construir() {
     this.dentro = new Set();
-    if (this.ativa) this.corpo = this._criarCorpo("cinematico", { sensor: true });
+    if (this.ativa && !this._temFormasFilhas())
+      this.corpo = this._criarCorpo("cinematico", { sensor: true });
   }
   emitir(nome, outro, ...r) {
     if (nome === "entrou") this.dentro.add(outro);
@@ -320,6 +343,102 @@ export class Area extends Fisico {
   _passo(dt) {
     super._passo(dt);
     if (this.corpo && !this.editor) {
+      this._colocar();
+      if (this._vCorpo !== this._versao) {
+        this._vCorpo = this._versao;
+        this.corpo.moverPara(...this._lugar().centro);
+      }
+    }
+  }
+}
+
+export class FormaColisao extends Fisico {
+  static formaColisao = true;
+  static descricao =
+    "Forma de colisão filha (estilo Godot CollisionShape3D). Num CorpoFixo, CorpoAnimado ou Area faz formas compostas. " +
+    "Num Personagem, num CorpoDinamico ou nos filhos deles é uma hitbox: só deteta, para não empurrar o próprio corpo.";
+  static props = {
+    desligada: P.sim(false, {
+      grupo: "Forma",
+      rotulo: "Desligada",
+      dica: "Quando desligada, não colide nem dispara eventos. Ideal para hitboxes ativadas por animação.",
+    }),
+    sensor: P.sim(false, {
+      grupo: "Forma",
+      rotulo: "Só deteta (sensor)",
+      dica:
+        "Deteta contactos sem empurrar (emite «entrou» e «saiu»). " +
+        "Numa Area, num Personagem e num CorpoDinamico é sempre assim.",
+    }),
+    corDebug: P.cor("#4fd1ff", { grupo: "Forma", rotulo: "Cor no depurador" }),
+  };
+
+  construir() {
+    this._paiFisico = this.pai instanceof Fisico ? this.pai : null;
+    const ehArea = this._paiFisico instanceof Area;
+    const ehSensor = this.sensor || ehArea || !!this._corpoDono()?.constructor.movePelaFisica;
+    const ehFixo = this._paiFisico instanceof CorpoFixo && !ehSensor;
+    if (ehArea && !this._paiFisico.ativa) return;
+    this._movel = !ehFixo;
+    const tipo = ehFixo ? "fixo" : "cinematico";
+    const extra = {
+      sensor: ehSensor,
+      atrito: this._paiFisico?.atrito ?? 0.6,
+      ressalto: this._paiFisico?.ressalto ?? 0,
+    };
+    this.corpo = this._criarCorpo(tipo, extra);
+    this._aplicarEstado();
+  }
+  /**
+   * O corpo a que esta forma pertence: o primeiro nó físico acima dela.
+   * @returns {Fisico | null}
+   */
+  _corpoDono() {
+    let no = this.pai;
+    while (no && !(no instanceof Fisico)) no = no.pai;
+    return no;
+  }
+  /**
+   * Ignora o próprio corpo. O sinal sai na forma e, se for filha direta, também no nó que a leva.
+   * @param {import("../core/fisica.js").Corpo} meu
+   * @param {import("../core/fisica.js").Corpo} outro
+   * @param {boolean} comecou
+   */
+  _aoTocar(meu, outro, comecou) {
+    const alvo = outro.dados;
+    const dono = this._corpoDono();
+    if (this.libertado || !alvo) return;
+    if (dono && (alvo === dono || alvo._corpoDono?.() === dono)) return;
+    const quem = alvo._paiFisico ?? alvo;
+    const sinal = comecou ? "entrou" : "saiu";
+    if (mudouOToque(this, quem, meu, outro, comecou)) this.emitir(sinal, quem, outro);
+    const pai = this._paiFisico;
+    if (pai && mudouOToque(pai, quem, meu, outro, comecou)) pai.emitir(sinal, quem, this);
+  }
+  _aplicarCamadas() {
+    if (!this.corpo) return;
+    const eq = this.equipa || this._paiFisico?.equipa || 0;
+    const cam = (this.camada || this._paiFisico?.camada || "").trim();
+    const atr = this.atravessa || this._paiFisico?.atravessa || "";
+    if (eq) this.corpo.equipa(eq);
+    else this.corpo.camadas(cam, nomes(atr));
+  }
+  _aplicarEstado() {
+    if (!this.corpo) return;
+    if (this.desligada) this.corpo.semChoques();
+    else this._aplicarCamadas();
+  }
+  _mudarLeve(nome) {
+    if (nome === "desligada") {
+      this._aplicarEstado();
+      return true;
+    }
+    if (nome === "corDebug") return true;
+    return false;
+  }
+  _passo(dt) {
+    super._passo(dt);
+    if (this.corpo && !this.editor && this._movel) {
       this._colocar();
       if (this._vCorpo !== this._versao) {
         this._vCorpo = this._versao;
