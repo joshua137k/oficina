@@ -4,13 +4,27 @@ import { cacheDe } from "./materiais.js";
 import { malhaDe } from "./malha.js";
 import { corLinear } from "../core/mat.js";
 
+/** A abertura com que o céu se vê numa câmara sem perspetiva, que não tem uma: 55 graus, a de origem da Camara. */
+const LENTE_DO_CEU = (1 / Math.tan((55 * Math.PI) / 360)).toFixed(5);
+
 const VS_CEU = `#include <motor>
 out vec3 vDir;
+// Sem perspetiva, os raios são todos paralelos: a esfera projetada mostrava a metade que está atrás da câmara, e o sol
+// enorme. O céu desenha-se então como uma lente normal o via, virada para o mesmo lado.
+vec4 ceuSemPerspetiva(vec3 p){
+  vec3 x = vec3(uVP[0][0], uVP[1][0], uVP[2][0]);
+  vec3 y = vec3(uVP[0][1], uVP[1][1], uVP[2][1]);
+  vec3 frente = normalize(vec3(uVP[0][2], uVP[1][2], uVP[2][2]));
+  float formato = length(x) / length(y);
+  float w = dot(p, frente);
+  return vec4(dot(p, normalize(x)) * formato * ${LENTE_DO_CEU}, dot(p, normalize(y)) * ${LENTE_DO_CEU}, w * 0.99999, w);
+}
 void main(){
   vDir = aVert;
   // à volta de quem olha: no reflexo da água é a câmara espelhada, e não a do jogo
   gl_Position = uVP * vec4(aVert * iEsc.xyz + uCamara.xyz, 1.0);
   gl_Position.z = gl_Position.w * 0.99999; // sempre atrás de tudo
+  if (abs(uVP[0][3]) + abs(uVP[1][3]) + abs(uVP[2][3]) < 1e-6) gl_Position = ceuSemPerspetiva(aVert);
 }`;
 
 const FS_CEU = `#include <motor>
@@ -100,7 +114,7 @@ export class Ambiente extends No3D {
     }),
     qualidade: P.opcao("normal", ["baixa", "normal", "alta", "ultra", "auto"], {
       grupo: "Imagem",
-      dica: "«alta» liga HDR, sombras suaves e brilho. «ultra» junta reflexos. «auto» adapta-se ao aparelho.",
+      dica: "«alta» liga HDR, sombras suaves e brilho. «ultra» junta reflexos. «auto» adapta-se ao aparelho, e num ecrã de toque não passa de «normal».",
     }),
     exposicao: P.numero(1, { grupo: "Imagem", min: 0.1, max: 5, passo: 0.05, rotulo: "Exposição" }),
     halo: P.numero(0.5, {

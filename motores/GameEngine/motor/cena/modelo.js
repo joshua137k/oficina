@@ -182,6 +182,7 @@ export class Modelo extends No3D {
     atrito: P.numero(0.6, { grupo: "Física", min: 0, max: 2, passo: 0.05 }),
   };
   static sinais = ["entrou", "saiu", "evento"];
+  static esperaFicheiros = true;
   static recursos = (p) =>
     [p.ficheiro, p.ficheiroLonge, ...ficheirosDaTabela(p.materiais)].filter(Boolean);
 
@@ -214,6 +215,8 @@ export class Modelo extends No3D {
     if (this.andaPelaAnimacao !== "nao") ligarRaiz(this);
     if (this.animacao && this.modelo.animacoes.includes(this.animacao))
       this.modelo.tocar(this.animacao, { velocidade: this.velocidade });
+    if (this._porTocar) this.tocar(...this._porTocar);
+    this._porTocar = null;
     this.colocado();
     if (fisica && this.colisao === "fixa") {
       this.modelo._atualizar();
@@ -329,8 +332,12 @@ export class Modelo extends No3D {
   get animacoes() {
     return this.modelo?.animacoes ?? [];
   }
-  /** Troca de animação com uma transição suave: no.tocar("correr", { ciclo, velocidade, fade }) */
+  /**
+   * Troca de animação com uma transição suave: no.tocar("correr", { ciclo, velocidade, fade }).
+   * Se o modelo ainda está a ser lido, começa quando ele chegar.
+   */
   tocar(nome, opcoes) {
+    if (this._aEspera) this._porTocar = [nome, opcoes];
     this.modelo?.tocar(nome, { velocidade: this.velocidade, ...opcoes });
     return this;
   }

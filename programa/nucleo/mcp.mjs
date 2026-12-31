@@ -42,14 +42,23 @@ const nucleo = async () => (servidor ??= await criarServidor({}));
 
 const INSTRUCOES = `A Oficina é um programa para fazer jogos 3D/2D e apps (editor tipo Godot + motor + AppBuilder). Os ficheiros que mudas aparecem logo no editor aberto.
 
-ANTES DE ESCREVER CÓDIGO, usa o que a engine já tem: procura o nó em oficina_tipos (e, na skill «oficina», em programar/reutilizar.md). Teclado é this.input, esperar é this.esperar, câmara que segue é o nó Camara ou Camara2D, inimigo é o nó Inimigo ou Inimigo2D. Só escreves código para o que é próprio do jogo.
+UM GUIÃO É SEMPRE ASSIM (guioes/nome.js). O import é este e mais nenhum; não há ../motor/nos/guiao.js:
+import { Guiao } from "../motor/cena/index.js";
+export default class extends Guiao {
+  pronto() {}         // uma vez, quando o nó entra na cena (não se chama iniciar, init nem start)
+  atualizar(dt) {}    // 60 vezes por segundo
+  sair() {}           // quando o nó sai
+}
+Os .glb e as cenas que o guião cria a meio do jogo vão em «static precarregar = ["recursos/x.glb"]».
+
+ANTES DE ESCREVER CÓDIGO, usa o que a engine já tem: procura o nó em oficina_tipos (e, na skill «oficina», em programar/reutilizar.md). Teclado é this.input, esperar é this.esperar, câmara que segue é o nó Camara ou Camara2D, o ponto do tabuleiro onde se clicou é camara.ecraParaPlanoY(x, y, altura), inimigo é o nó Inimigo ou Inimigo2D. Só escreves código para o que é próprio do jogo.
 
 Como fazer um jogo com cenas:
 1. oficina_guia (sem argumentos), depois oficina_projetos. Projeto novo: oficina_criar (tipo "jogo").
 2. Uma cena é um ficheiro cenas/*.cena.json com uma árvore de nós. Lê com oficina_cena e muda com oficina_cena_mudar (valida tudo). Os tipos de nó e as propriedades estão em oficina_tipos (com «projeto», também os nós próprios dele).
 3. O comportamento vai em guiões: guioes/*.js com «export default class extends Guiao». Escreve-os com as tuas ferramentas de ficheiros.
    CÓDIGO LEGÍVEL É OBRIGATÓRIO: quem faz o jogo lê-o e muda-o. Uma instrução por linha, indentado, nomes inteiros em português, tipos em JSDoc (@type, @param, @returns), campos no cimo da classe, o que se afina em «static propriedades», funções até 60 linhas, um bloco /** */ por cima de cada função a dizer o que faz e nenhum comentário dentro das funções (vale para o que crias e para o que editas). Regras e exemplo em oficina_guia, «Código que se lê». No fim corre oficina_codigo: só está pronto com «Nada a dizer» nos teus ficheiros.
-4. Vê o que fizeste: oficina_ver (a cena no editor) e oficina_jogar (corre o jogo, carrega em teclas, devolve imagem, consola e números). Não digas que está pronto sem 0 erros na consola.
+4. Vê o que fizeste: oficina_ver (a cena no editor; com de:"camara", o enquadramento do jogo) e oficina_jogar (corre o jogo, carrega em teclas, devolve imagem, consola e números). Não digas que está pronto sem 0 erros na consola.
 5. Procura com oficina_procurar antes de mudar nomes. Para trocar um texto em todo o projeto há oficina_substituir (mostra primeiro, e desfaz-se). A água de um jogo é o nó Agua; o Liquido (gotas) é pesado, só para um pormenor ou uma simulação. Os guiões importam «../motor/…», mas um projeto não tem essa pasta: o motor é o da Oficina, e junta-se ao exportar e ao compilar. Não a cries. Orçamento para telemóvel: 300 mil triângulos e 150 chamadas. Mudar a cor ou a textura de uma parte de um .glb: propriedade materiais do Modelo, da Dispersao ou da Multidao, sem Blender. Muitos inimigos (50 a 15 000): nó Multidao, não muitos Inimigo. Inimigos e multidões que saltam buracos ou caem de beiras: Navegacao com saltar, cair e trepar. Escadas de mão, para o jogador e para os inimigos: nó Escada. Dois a quatro jogadores com o ecrã dividido: uma Camara por jogador, com «jogador» 1 a 4 (e «jogador» no Personagem e no Ecra dos letreiros). Um mapa ou retrovisor num canto: outra Camara com «canto». Pés que assentam em rampas e degraus: nó PesNoChao dentro do Modelo; uma mão que agarra: MaoAgarra; a cabeça que olha: OlharPara. Um corpo que cai ao morrer: Ragdoll. A animação a levar a personagem: andaPelaAnimacao no Modelo. Muitas partículas: Particulas com naPlaca. Água que cai, escorre e enche (tanque, torneira, inundação): nó Liquido; um lago ou mar: nó Agua. Contas pesadas num jogo de PC: jogo.calculo() (WebGPU; null onde não há).
 6. Compilar: oficina_compilar. Uma pasta completa, com o motor, que corre e compila sem a Oficina: oficina_exportar. Para testar o .exe/.apk a sério: oficina_testar. Se a compilação falhar sem razão aparente: oficina_compilador.
 Como fazer uma app (gestão, formulários, listas, ferramentas) em vez de um jogo: lê oficina_guia com tema "apps". Começa por oficina_criar com o tipo "app-gestao" se ela guarda registos; os dados vão em SQLite com AppBridge.db(). Experimenta-a com oficina_jogar: {clicar:"texto do botão"} e {escrever:{campo:"rótulo",texto:"…"}}.
@@ -147,6 +156,11 @@ const F = {
       vida: {
         type: "boolean",
         description: "Junta a biblioteca VIDA e o nó Habitat (animais, plantas, clima)",
+      },
+      toque: {
+        type: "boolean",
+        description:
+          "Só em jogo e jogo2d. false: sem alavanca nem botão de saltar nos ecrãs de toque, para jogos de tabuleiro, de estratégia ou de clicar. Por omissão true",
       },
       pasta: { type: "string", description: "Pasta absoluta. Vazio: Desktop/OficinaProjetos/<nome>" },
     },
@@ -375,7 +389,7 @@ const F = {
   },
   oficina_animacao: FERRAMENTA_DE_ANIMACAO,
   oficina_ver: {
-    d: "Imagem de uma cena no editor, sem a correr. de: frente, direita, cima, tras, esquerda, perspetiva ou camara (a câmara do jogo). De frente, dos lados e de cima não há perspetiva nem névoa. no: foca este nó. isolar: mostra só o nó de «no», com os filhos e as luzes da cena, sem o que está à volta. animacao: mostra a cena num instante de uma animação de um Animador, por exemplo {no:'Animador',nome:'abrir',t:0.5}; com um Modelo, mostra o boneco nessa pose, com os ossos por cima. modo: completo (igual ao jogo, por omissão), textura, solido (cor lisa, o mais leve) ou arame (só as linhas, para ver a malha). sem: o que se desliga no modo completo. Uma cena de interface vê-se em 2D: escolhe o aparelho, ou «todos» para ver os quatro tamanhos de uma vez.",
+    d: "Imagem de uma cena no editor, sem a correr. de: frente, direita, cima, tras, esquerda, perspetiva ou camara (a câmara ativa do jogo, também sem perspetiva: é a maneira de conferir o enquadramento sem correr o jogo). De frente, dos lados e de cima não há perspetiva nem névoa. no: foca este nó. isolar: mostra só o nó de «no», com os filhos e as luzes da cena, sem o que está à volta. animacao: mostra a cena num instante de uma animação de um Animador, por exemplo {no:'Animador',nome:'abrir',t:0.5}; com um Modelo, mostra o boneco nessa pose, com os ossos por cima. modo: completo (igual ao jogo, por omissão), textura, solido (cor lisa, o mais leve) ou arame (só as linhas, para ver a malha). sem: o que se desliga no modo completo. Uma cena de interface vê-se em 2D: escolhe o aparelho, ou «todos» para ver os quatro tamanhos de uma vez.",
     p: {
       ...proj,
       ...cenaP,
@@ -441,17 +455,11 @@ const F = {
           return [texto("A vista não abriu.\n" + consola(g.consola)), imagem(await g.imagem())];
         const falhas = await g.avaliar(`vista.montar(${JSON.stringify(cena.raiz)})`);
         const lado = { frente: "z", direita: "x", cima: "y", tras: "-z", esquerda: "-x" }[a.de];
-        const cam =
-          a.de === "camara"
-            ? (function v(n) {
-                if (n.tipo === "Camara" || n.tipo === "Camara2D") return n._id;
-                for (const x of n.filhos ?? []) {
-                  const r = v(x);
-                  if (r) return r;
-                }
-                return null;
-              })(cena.raiz)
-            : null;
+        const cam = a.de === "camara" ? (C.camaraDoJogo(cena.raiz)?._id ?? null) : null;
+        const semCamara =
+          a.de === "camara" && !cam
+            ? "\nEsta cena não tem nenhuma Camara (ou está dentro de outra cena): vê-se pela câmara do editor."
+            : "";
         if (eModelo)
           await g.avaliar(
             `void (vista.poses("abrir", ${dono._id}, ${JSON.stringify(an.nome)}, 1), vista.poses("irPara", ${+an.t || 0}, false))`,
@@ -489,7 +497,7 @@ const F = {
         return [
           imagem(await g.imagem()),
           texto(
-            `${f}: ${e.nos} nós, ${e.triangulos} triângulos, ${e.chamadas} chamadas${a.modo && a.modo !== "completo" ? ` no modo ${a.modo} (o jogo gasta mais)` : ""}.${a.isolar ? ` Só se vê «${a.no}»: os triângulos e as chamadas são os dele.` : ""}${an ? `\nInstante ${+an.t || 0} s da animação «${an.nome}».${faltam.length ? ` Pistas sem nó ou sem propriedade: ${faltam.join(", ")}.` : ""}` : ""}${falhas.length ? "\nFaltam: " + falhas.map((x) => x.erro).join("; ") : ""}\n${consola(g.consola)}`,
+            `${f}: ${e.nos} nós, ${e.triangulos} triângulos, ${e.chamadas} chamadas${a.modo && a.modo !== "completo" ? ` no modo ${a.modo} (o jogo gasta mais)` : ""}.${a.isolar ? ` Só se vê «${a.no}»: os triângulos e as chamadas são os dele.` : ""}${an ? `\nInstante ${+an.t || 0} s da animação «${an.nome}».${faltam.length ? ` Pistas sem nó ou sem propriedade: ${faltam.join(", ")}.` : ""}` : ""}${falhas.length ? "\nFaltam: " + falhas.map((x) => x.erro).join("; ") : ""}${semCamara}\n${consola(g.consola)}`,
           ),
         ];
       } finally {
@@ -789,16 +797,24 @@ const F = {
     f: async (a) => (await exportarProjeto(P.achar(a.projeto).pasta, a.destino)).texto,
   },
   oficina_exportar_html: {
-    d: "Exporta o projeto para a Web: uma pasta com HTML, o motor e a física já compilada, e a mesma pasta num .zip. Serve em qualquer alojamento de ficheiros, também numa subpasta. O projeto não muda.",
+    d: "Exporta o projeto para a Web: uma pasta com HTML, o motor e a física já compilada, e a mesma pasta num .zip (menos com gerarZip: false). As pastas de «naoExportar», no projeto.json, ficam de fora. Serve em qualquer alojamento de ficheiros, também numa subpasta. O projeto não muda.",
     p: {
       ...proj,
       destino: {
         type: "string",
         description: "Caminho absoluto de uma pasta nova ou vazia. Por omissão, dist/html dentro do projeto",
       },
+      gerarZip: {
+        type: "boolean",
+        description:
+          "false: só a pasta, sem o .zip ao lado dela. Usa-o ao exportar para dentro de outro site. Por omissão true",
+      },
     },
     r: ["projeto"],
-    f: async (a) => (await exportarHtml(P.achar(a.projeto).pasta, a.destino)).texto,
+    f: async (a) => {
+      const { pasta } = P.achar(a.projeto);
+      return (await exportarHtml(pasta, a.destino, undefined, { comZip: a.gerarZip !== false })).texto;
+    },
   },
   oficina_procurar: {
     d: "Procura em todo o projeto: nós de todas as cenas (nome, tipo, propriedades, guião, grupos, ligações) e texto dos guiões e dos outros ficheiros. Não procura no motor/ (para isso há motor_pesquisar). Usa-o antes de mudar o nome de um nó, de uma propriedade ou de um ficheiro. Não liga a maiúsculas nem a acentos.",

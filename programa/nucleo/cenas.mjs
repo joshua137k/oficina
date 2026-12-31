@@ -151,6 +151,22 @@ export function achar(cena, caminho = "", lerRaiz = null) {
   }
   return { no: n, pai };
 }
+/**
+ * A câmara por onde o jogo começa: a última ligada, que é a que manda. Sem nenhuma ligada, a primeira que houver.
+ * As de um canto só contam se não houver outra. Não entra nas cenas que estão dentro desta.
+ * @param {object} raiz
+ * @returns {object | null}
+ */
+export function camaraDoJogo(raiz) {
+  const camaras = [];
+  const procurar = (no) => {
+    if (no.tipo === "Camara" || no.tipo === "Camara2D") camaras.push(no);
+    (no.filhos ?? []).forEach(procurar);
+  };
+  procurar(raiz);
+  const inteiras = camaras.filter(({ props }) => (props?.canto ?? "nenhum") === "nenhum");
+  return inteiras.findLast(({ props }) => props?.ativa !== false) ?? inteiras[0] ?? camaras[0] ?? null;
+}
 export function nomeLivre(pai, nome) {
   const usados = new Set((pai.filhos ?? []).map((f) => f.nome));
   if (!usados.has(nome)) return nome;

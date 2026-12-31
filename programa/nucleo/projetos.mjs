@@ -264,6 +264,7 @@ export function criar({
   vida = false,
   audio3d = false,
   fisica = "jogo",
+  toque = true,
 }) {
   if (!TIPOS.includes(tipo)) throw new Erro("tipo desconhecido: " + tipo);
   nome = String(nome ?? "").trim();
@@ -290,6 +291,7 @@ export function criar({
     if (tipo === "jogo" || tipo === "jogo2d") {
       cpSync(join(NUCLEO, "modelos", tipo), pasta, { recursive: true });
       if (vida) juntarVida({ pasta });
+      if (toque === false) mudarProjetoJson(pasta, { toque: false });
     }
   } else {
     cpSync(join(NUCLEO, "modelos", MODELOS[tipo] ?? "app"), pasta, {
@@ -313,17 +315,20 @@ export function criar({
   }
   if (tipo === "jogo" && fisica !== "jogo") {
     // quem pede a física real quer números certos: a gravidade de jogo (20) dava pêndulos e quedas errados sem aviso
-    const { texto, marca } = ler({ pasta }, "projeto.json");
-    const j = JSON.parse(texto);
-    gravar(
-      { pasta },
-      "projeto.json",
-      JSON.stringify({ ...j, gravidade: [0, -9.81, 0] }, null, 2) + "\n",
-      marca,
-    );
+    mudarProjetoJson(pasta, { gravidade: [0, -9.81, 0] });
     escolherFisica({ pasta }, fisica);
   }
   return juntarPasta(pasta);
+}
+/**
+ * Muda campos do projeto.json, sem tocar nos outros.
+ * @param {string} pasta
+ * @param {object} campos
+ */
+function mudarProjetoJson(pasta, campos) {
+  const { texto, marca } = ler({ pasta }, "projeto.json");
+  const dados = { ...JSON.parse(texto), ...campos };
+  gravar({ pasta }, "projeto.json", JSON.stringify(dados, null, 2) + "\n", marca);
 }
 /** Corre o motor.mjs, e devolve o que ele escreveu. @param {string[]} argumentos */
 function motorMjs(...argumentos) {

@@ -5,5 +5,6 @@
   "resolucao": 1.5,
   "largarRecursos": true,
   "toque": { "alavanca": true, "botoes": [{ "nome": "saltar", "icone": "saltar" }] },
+  "naoExportar": ["capturas", "ferramentas"],
   "entradas": { "correr": ["ShiftLeft", "pad10"] }
 }

@@ -264,6 +264,8 @@ export class Biblioteca {
     this.base = base;
     this._aLer = new Map();
     this._valores = new Map();
+    /** Os ficheiros de que já se avisou que chegaram tarde. @type {Set<string>} */
+    this._avisados = new Set();
     /** O que o código pediu com ler(): nunca se larga (ver largar.js). */
     this.fixos = new Set();
     /** Quantas cenas estão a ser lidas agora: enquanto houver alguma, não se larga nada. */
@@ -287,6 +289,23 @@ export class Biblioteca {
   }
   tem(ficheiro) {
     return this._valores.has(ficheiro);
+  }
+  /**
+   * Lê a meio do jogo o que um nó pediu sem estar carregado, e avisa o autor uma vez por ficheiro.
+   * @param {string[]} ficheiros
+   * @param {string} quem O nó que os pediu, para o aviso.
+   * @returns {Promise<void>}
+   */
+  async lerAtrasados(ficheiros, quem) {
+    for (const ficheiro of ficheiros) {
+      if (this._avisados.has(ficheiro)) continue;
+      this._avisados.add(ficheiro);
+      console.warn(
+        `«${ficheiro}» só começou a ser lido agora, e ${quem} aparece com atraso. ` +
+          "Num guião, junta-o a «static precarregar»",
+      );
+    }
+    await Promise.all(ficheiros.map((ficheiro) => this._ler(ficheiro)));
   }
   /** Um pedido do código: o ficheiro fica até o jogo acabar. */
   ler(ficheiro) {

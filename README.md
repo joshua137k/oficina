@@ -65,8 +65,6 @@ claude mcp add --scope user oficina -- node "<Oficina folder>/programa/nucleo/mc
 | `motores/Luz/` | the program that computes the indirect light of a scene (Windows only) |
 | `testes/` | the tests |
 
-What the engine does, and its limits: `O-QUE-A-ENGINE-FAZ.md` (in Portuguese).
-
 ## Limits
 
 - It does not build for iPhone or Mac.

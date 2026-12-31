@@ -1,6 +1,7 @@
 // Camara: por onde se vê o jogo. Fica parada, segue um nó, divide o ecrã ou fica num canto.
 import { No3D, P } from "./no3d.js";
 import { ARRUMACOES } from "../r3d/vistas.js";
+import { raioDaCamara, tocarNoPlanoY } from "../r3d/raio-do-ecra.js";
 import { CANTOS } from "./dividido.js";
 import { FocoDaCamara, PROPS_DO_FOCO } from "./foco-da-camara.js";
 
@@ -133,6 +134,7 @@ export class Camara extends No3D {
   };
   construir() {
     this._alvo = null;
+    this._jaOlhou = false;
     this._foco = new FocoDaCamara();
     this.volta = this.rot[1];
     this.subida = this.inclinacao;
@@ -189,10 +191,41 @@ export class Camara extends No3D {
           ? this.jogo.render.camara
           : null;
     if (!c) return;
+    this._jaOlhou = true;
     const a = this.seguir ? this.obter(this.seguir) : null;
     if (a) this._seguirNo(a, c, dt, dividido);
     else this.aplicar(c);
     this.focar(c, dt);
+  }
+  /**
+   * O raio que sai desta câmara por um ponto do ecrã: serve para fisica.raio(). Funciona com e sem perspetiva.
+   * @param {number} x Em píxeis, como em this.input.rato.x.
+   * @param {number} y Em píxeis, como em this.input.rato.y.
+   * @returns {{ origem: number[], direcao: number[] }}
+   */
+  ecraParaRaio(x, y) {
+    const { render } = this.jogo;
+    const noEcra = this._jaOlhou ? this._olhoNoEcra() : null;
+    const vista = noEcra ? (render.vistas ?? []).findIndex(({ camara }) => camara === noEcra) : 0;
+    const olho = noEcra ?? { pos: [0, 0, 0] };
+    if (!noEcra) this.aplicar(olho, this.matriz);
+    return raioDaCamara(olho, render.lugarDaVista(Math.max(0, vista)), x, y);
+  }
+  /**
+   * Onde um ponto do ecrã toca num plano deitado: o chão de um tabuleiro, de uma cidade, de um jogo de estratégia.
+   * @param {number} x Em píxeis, como em this.input.rato.x.
+   * @param {number} y Em píxeis, como em this.input.rato.y.
+   * @param {number} [altura] O y do plano, em metros.
+   * @returns {number[] | null} [x, y, z] no mundo, ou null se esse ponto do ecrã não aponta para o plano.
+   */
+  ecraParaPlanoY(x, y, altura = 0) {
+    return tocarNoPlanoY(this.ecraParaRaio(x, y), altura);
+  }
+  /** @returns {object | null} O olho por onde esta câmara se está a ver agora, ou null se não está no ecrã. */
+  _olhoNoEcra() {
+    const { dividido } = this.arvore;
+    if (dividido) return dividido.olhoDe(this);
+    return this.arvore.camara === this ? this.jogo.render.camara : null;
   }
   /**
    * Escreve num olho, que já está no sítio, o que o desfoque desta câmara pede.

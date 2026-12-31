@@ -142,11 +142,54 @@ export class NoCena extends No {
   desconstruir() {}
   /** Quem chama construir() chama por aqui. Um No3D diz primeiro ao desenho em que grupo está. */
   _construir() {
-    this.construir();
+    if (!this._esperarFicheiros()) this.construir();
   }
   _reconstruir() {
-    this.desconstruir();
+    this._desmontar();
     this._construir();
+  }
+  /** Desfaz o que construir() fez. Se o nó ainda estava à espera dos ficheiros, só desiste deles. */
+  _desmontar() {
+    if (this._aEspera) this._aEspera = null;
+    else this.desconstruir();
+  }
+  /**
+   * Num tipo com «static esperaFicheiros», um ficheiro que ninguém carregou lê-se agora, e o nó monta-se quando ele
+   * chegar. No editor não: aí a falta tem de se ver logo.
+   * @returns {boolean} true se ficou à espera.
+   */
+  _esperarFicheiros() {
+    const { esperaFicheiros, recursos } = this.constructor;
+    if (!esperaFicheiros || this.editor) return false;
+    const biblioteca = this.jogo?.recursos;
+    const faltam = (recursos?.(this) ?? []).filter((ficheiro) => !biblioteca.tem(ficheiro));
+    if (!faltam.length) return false;
+    const pedido = (this._aEspera = {});
+    const { arvore } = this;
+    const quem = `«${this.caminho}» (${this.constructor.name})`;
+    biblioteca.lerAtrasados(faltam, quem).then(
+      () => this._chegaram(pedido),
+      (erro) => {
+        if (this._aEspera !== pedido) return;
+        const falha = new Error(`${quem}: não consegui ler ${faltam.join(", ")}: ${erro.message}`);
+        if (!this._falhou(falha, "a ler os ficheiros", arvore)) throw falha;
+      },
+    );
+    return true;
+  }
+  /**
+   * Os ficheiros por que o nó esperava já cá estão: monta-o, se ele ainda os quiser.
+   * @param {object} pedido
+   */
+  _chegaram(pedido) {
+    if (this._aEspera !== pedido || !this.arvore) return;
+    this._aEspera = null;
+    try {
+      this._construir();
+      this._refeito();
+    } catch (erro) {
+      if (!this._falhou(erro, "construir()")) throw erro;
+    }
   }
   /** Editor: riscos a mostrar com o nó escolhido, em metros no mundo: [[de, ate, cor], ...]. O ícone é «static marca». */
   riscos() {
@@ -156,7 +199,7 @@ export class NoCena extends No {
     this._construir();
   }
   sair() {
-    this.desconstruir();
+    this._desmontar();
   }
 
   /** Muda uma propriedade e refaz o que depende dela. */
@@ -166,7 +209,7 @@ export class NoCena extends No {
     if (
       this.arvore &&
       !this.constructor.leves?.includes(nome) &&
-      !(sabeMudar(this) && this._mudarLeve(nome, antes))
+      !(!this._aEspera && sabeMudar(this) && this._mudarLeve(nome, antes))
     ) {
       this._reconstruir();
       this._refeito();
@@ -433,7 +476,7 @@ export class No3D extends NoCena {
     return this.grupoVisual || (this._pai3?.grupoVisualNoMundo ?? "");
   }
   _construir() {
-    this._criarNoGrupo(() => this.construir());
+    if (!this._esperarFicheiros()) this._criarNoGrupo(() => this.construir());
   }
   /**
    * O que se desenhar de novo fora de construir() cria-se por aqui, para ficar no grupo visual.

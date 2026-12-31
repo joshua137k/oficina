@@ -139,6 +139,7 @@ for (const guiao of JSON.parse(guioes)) {
         props: C.esquemaDoGuiao(K),
         sinais: K.sinais ?? [],
         metodos: metodosDe(K),
+        precarregar: Array.isArray(K.precarregar) ? K.precarregar : [],
       }),
     );
   } catch (e) {

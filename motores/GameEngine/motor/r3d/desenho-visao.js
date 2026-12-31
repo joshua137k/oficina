@@ -4,6 +4,7 @@ import { bolaDe } from "./objetos.js";
 import { PAREDES_POR_QUADRO, andaram, dentroDosPlanos } from "./desenho-partilhado.js";
 import { Ocultar } from "./ocultar.js";
 import { olharPara, ortografica, perspetiva, GRAUS, multiplicar } from "../core/mat.js";
+import { raioDaCamara } from "./raio-do-ecra.js";
 import { olhoPerto } from "./vistas.js";
 
 /** O que o Desenho3D sabe de câmaras e do que elas veem. */
@@ -323,36 +324,8 @@ export class DesenhoVisao extends DesenhoQualidade {
   /** Raio que sai da câmara por um ponto do ecrã (píxeis CSS): { origem, direcao }. Serve para fisica.raio(). */
   raioDoEcra(x, y) {
     const qual = this.vistaEm(x, y);
-    const lugar = this.lugarDaVista(qual);
-    const c = this._dividido?.partes[qual].vista.camara ?? this.camara;
-    const w = lugar.largura || 1;
-    const h = lugar.altura || 1;
-    const un = (v) => {
-      const l = Math.hypot(...v) || 1;
-      return v.map((k) => k / l);
-    };
-    const cr = (a, b) => [
-      a[1] * b[2] - a[2] * b[1],
-      a[2] * b[0] - a[0] * b[2],
-      a[0] * b[1] - a[1] * b[0],
-    ];
-    const f = un([0, 1, 2].map((k) => c.alvo[k] - c.pos[k]));
-    const r = un(cr(f, c.cima ?? [0, 1, 0]));
-    const u = cr(r, f);
-    const nx = ((x - lugar.x) / w) * 2 - 1;
-    const ny = 1 - ((y - lugar.y) / h) * 2;
-    if (c.ortografica) {
-      const m = c.ortografica / 2;
-      return {
-        origem: c.pos.map((v, k) => v + r[k] * nx * m * (w / h) + u[k] * ny * m),
-        direcao: f,
-      };
-    }
-    const t = Math.tan((c.fov * Math.PI) / 360);
-    return {
-      origem: [...c.pos],
-      direcao: un(f.map((v, k) => v + r[k] * nx * t * (w / h) + u[k] * ny * t)),
-    };
+    const camara = this._dividido?.partes[qual].vista.camara ?? this.camara;
+    return raioDaCamara(camara, this.lugarDaVista(qual), x, y);
   }
   /** Onde um ponto do mundo aparece no ecrã, em píxeis CSS (para nomes e marcas em HTML). vista: de que jogador, com o ecrã dividido (0 é o primeiro). */
   projetar([x, y, z], fora = {}, vista = 0) {

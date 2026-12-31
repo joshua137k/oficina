@@ -160,6 +160,7 @@ Num guião:
 | Por onde vê o jogador 2 | `arvore.dividido.olhoDoJogador(2)`: `{ pos, alvo, fov... }` |
 | Um ponto do mundo no ecrã do segundo | `render.projetar(ponto, {}, 1)` |
 | De que parte é um ponto do ecrã | `render.vistaEm(x, y)`; `render.raioDoEcra(x, y)` já usa a câmara certa |
+| O que se clicou, visto de uma câmara | `camara.ecraParaRaio(x, y)` e `camara.ecraParaPlanoY(x, y, altura)` |
 | Onde fica uma parte | `render.lugarDaVista(1)`: `{ x, y, largura, altura }` em píxeis CSS |
 
 Num jogo em código, sem cenas: `render.vistas = [{ camara: render.camara }, { camara: outra }]`. `null` volta ao ecrã inteiro.
@@ -1458,7 +1459,7 @@ render.qualidade = "normal";   // "baixa" | "normal" | "alta" | "raytrace" (= "u
 | `normal` | O aspeto de sempre do motor (é o padrão). |
 | `alta` | HDR, curva de cor ACES, reflexos de luz GGX, sombras suaves, oclusão ambiente, brilho à volta das luzes, vinheta. |
 | `raytrace` | Tudo de `alta`, mais reflexos traçados no ecrã nos materiais lisos (`brilho` alto) e sombras de maior resolução. |
-| `auto` | Começa alto e desce (ou sobe) conforme os fotogramas por segundo. |
+| `auto` | Começa em «normal» e desce ou sobe conforme os fotogramas por segundo. Vai até «alta»; num ecrã de toque não passa de «normal». |
 
 - O menu `ui.definicoes()` de um jogo 3D já mostra a escolha «Gráficos» ao jogador e guarda-a.
 - A escolha do jogador ganha sempre à do nó `Ambiente` de cada cena. Num menu teu: `render.qualidadeDoJogador = "baixa"` (`null` volta à da cena).
@@ -2233,7 +2234,22 @@ motor.json               a versão do motor e a física (o motor não está na p
 `resolucao` é o limite de pixels por ponto do ecrã. `texturasNoTelemovel` (1024) é o lado máximo de cada imagem num ecrã de toque. Uma de 2048 gasta 4 vezes mais memória; 0 tira o limite. `entradas` dá nomes às teclas e aos botões do comando.
 `modulos` são ficheiros lidos antes da cena, para tipos de nó teus.
 `desenvolvimento`, `limiteFps` e `ecraDeErro` são os das secções 2 e 24.
-`naoExportar` é uma lista de ficheiros e pastas do projeto que não vão no jogo exportado para a Web: `["ferramentas", "teste.html"]`. São nomes certos, sem `*`.
+`naoExportar` é uma lista de ficheiros e pastas do projeto que não vão no jogo exportado para a Web: `["ferramentas", "teste.html"]`. São nomes certos, sem `*`. Um projeto novo já traz `["capturas", "ferramentas"]`. Num projeto antigo, junta-os à mão.
+`toque` com `false` tira a alavanca e os botões dos ecrãs de toque: para jogos de tabuleiro, de estratégia ou de clicar. O toque continua a chegar a `input.rato`. Ao criar pelo MCP: `oficina_criar` com `toque: false`.
+
+**Um `.glb` que ninguém carregou.** Um `Modelo` criado a meio do jogo com um ficheiro que não está na cena nem em `static precarregar` não dá erro. O motor lê o ficheiro na altura, avisa uma vez na consola e o modelo aparece quando ele chegar. Até lá, `no.modelo` é `null`, e um `no.tocar("andar")` fica guardado e começa depois. Para aparecer logo, junta-o a `static precarregar`. Isto é só do `Modelo`: os outros nós (texturas, `Dispersao`, `Multidao`) continuam a dar erro. No editor a falta vê-se sempre.
+
+**Clicar num tabuleiro ou num mapa.** Não faças a conta à mão:
+
+```js
+const { rato } = this.input;
+const ponto = rato.clique ? this.arvore.camara.ecraParaPlanoY(rato.x, rato.y, 0.06) : null;
+if (ponto) this.porPeca(Math.round(ponto[0]), Math.round(ponto[2]));
+```
+
+`ecraParaPlanoY` devolve `[x, y, z]`, ou `null` se esse ponto do ecrã não aponta para o plano. Para acertar em corpos da física: `const { origem, direcao } = camara.ecraParaRaio(x, y)` e `fisica.raio(origem, direcao, 100)`. As duas funcionam com e sem perspetiva.
+
+**Câmara sem perspetiva (`ortografica`).** O céu desenha-se como uma lente de 55° o via, virada para o mesmo lado. O sol só aparece se estiver à frente da câmara.
 
 **`servidor`**: o servidor do projeto, para jogos a vários. É um ficheiro `.mjs` do projeto, que corre em Node:
 

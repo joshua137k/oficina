@@ -5,5 +5,6 @@
   "gravidade": [0, -25],
   "resolucao": 1.5,
   "largarRecursos": true,
+  "naoExportar": ["capturas", "ferramentas"],
   "toque": { "alavanca": true, "botoes": [{ "nome": "saltar", "icone": "saltar" }] }
 }

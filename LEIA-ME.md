@@ -63,8 +63,6 @@ claude mcp add --scope user oficina -- node "<pasta da Oficina>/programa/nucleo/
 | `motores/Luz/` | o programa que calcula a luz indireta de uma cena (só Windows) |
 | `testes/` | os testes |
 
-O que a engine faz e os limites dela: `O-QUE-A-ENGINE-FAZ.md`.
-
 ## Limites
 
 - Não compila para iPhone nem Mac.

@@ -250,6 +250,9 @@ export async function verificarProjeto(p) {
           ? `o guião tem um erro: ${g.erro}`
           : `não consegui ler as propriedades deste guião fora do browser: ${g.erro}`,
       );
+    for (const pedido of g?.precarregar ?? [])
+      if (typeof pedido !== "string" || !existeNoProjeto(p, pedido))
+        err(f, "", `falta o ficheiro de «static precarregar»: ${pedido}`);
     try {
       textos.set(f, P.ler(p, f).texto);
     } catch {

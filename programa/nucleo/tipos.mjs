@@ -98,6 +98,7 @@ export async function tiposDoProjeto(p, limite = LIMITE, guioes = []) {
                 props: Object.fromEntries(Object.entries(m.props ?? {}).filter(([, e]) => boa(e))),
                 sinais: m.sinais ?? [],
                 metodos: m.metodos ?? [],
+                precarregar: m.precarregar ?? [],
               },
         );
       } else if (m?.modulo) {

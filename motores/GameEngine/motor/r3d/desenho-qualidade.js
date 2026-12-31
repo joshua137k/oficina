@@ -5,6 +5,14 @@ import { NIVEIS, ORDEM_NIVEIS, MODOS, ESCALAS } from "./desenho-partilhado.js";
 /** Multiplicadores de distância do LOD que o modo «auto» experimenta quando o processador atrasa. */
 const DETALHES_AUTO = [1, 0.75, 0.55, 0.35];
 
+/**
+ * O nível mais alto a que o modo «auto» pode chegar, em ORDEM_NIVEIS. Num ecrã de toque é o «normal»: a «alta» traz
+ * oclusão, halo e luz rebatida, que se pagam por píxel, e um telemóvel não aguenta isso muito tempo.
+ * @returns {number}
+ */
+const tetoDoAuto = () =>
+  ORDEM_NIVEIS.indexOf(globalThis.matchMedia?.("(pointer: coarse)").matches ? "normal" : "alta");
+
 /** O que o Desenho3D sabe de qualidade. */
 export class DesenhoQualidade extends DesenhoMalhas {
   // ---------- qualidade ----------
@@ -20,7 +28,7 @@ export class DesenhoQualidade extends DesenhoMalhas {
         soma: 0,
         n: 0,
         bons: 0,
-        teto: 2,
+        teto: tetoDoAuto(),
         escala: 0,
         tetoEscala: 0,
         detalhe: 0,
