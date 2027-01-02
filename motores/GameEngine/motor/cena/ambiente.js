@@ -29,33 +29,237 @@ void main(){
 
 const FS_CEU = `#include <motor>
 uniform vec3 uTopo, uHorizonte, uBaixo, uDiscoCor;
-uniform float uDisco;
+uniform float uDisco, uFisico, uTurbidez;
 #ifdef MAPA_AMBIENTE
 uniform float uMapaNoCeu;
 #endif
 in vec3 vDir;
 layout(location=0) out vec4 saida_;
+vec3 ceuFisico(vec3 d) {
+  vec3 sol = normalize(uSolDir.xyz);
+  float solAlt = clamp(sol.y, -0.25, 1.0);
+  float dia = smoothstep(-0.14, 0.16, solAlt);
+  float ocaso = smoothstep(-0.16, 0.06, solAlt) * (1.0 - smoothstep(0.08, 0.44, solAlt));
+  float zen = max(d.y, 0.0);
+  float turb = clamp((uTurbidez - 1.0) / 9.0, 0.0, 1.0);
+  vec3 zeniteDia = mix(vec3(0.09, 0.30, 0.78), vec3(0.14, 0.20, 0.46), ocaso);
+  zeniteDia = mix(zeniteDia, vec3(0.32, 0.44, 0.58), turb * 0.55);
+  vec3 horizonteDia = mix(vec3(0.56, 0.80, 1.02), vec3(1.32, 0.50, 0.18), ocaso);
+  horizonteDia = mix(horizonteDia, vec3(0.76, 0.80, 0.84), turb * 0.45 * (1.0 - ocaso));
+  float fatorRayleigh = pow(1.0 - zen, 2.6);
+  vec3 corDia = mix(zeniteDia, horizonteDia, fatorRayleigh);
+  float cosAng = max(dot(d, sol), 0.0);
+  float g = 0.78;
+  float mie = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosAng, 0.04), 1.5);
+  vec3 corMie = mix(vec3(1.05, 0.94, 0.78), vec3(1.45, 0.52, 0.16), ocaso);
+  corDia += corMie * mie * (0.042 * (0.7 + turb * 1.4)) * (0.4 + 0.6 * fatorRayleigh);
+  vec3 noite = mix(vec3(0.015, 0.025, 0.055), vec3(0.006, 0.01, 0.028), pow(zen, 0.6));
+  if (dia < 0.8 && d.y > 0.05) {
+    vec2 cel = floor(d.xz / max(d.y, 0.05) * 140.0);
+    float h = fract(sin(dot(cel, vec2(127.1, 311.7))) * 43758.5453);
+    noite += vec3(0.8, 0.88, 1.0) * smoothstep(0.994, 0.999, h) * (1.0 - dia) * smoothstep(0.05, 0.28, d.y) * 1.4;
+  }
+  vec3 c = mix(noite, corDia, dia);
+  c = mix(c, mix(uBaixo * 0.25, uBaixo, dia), smoothstep(-0.01, -0.45, d.y));
+  c += uDiscoCor * smoothstep(1.0 - 0.0005 * uDisco, 1.0 - 0.00022 * uDisco, cosAng) * 5.0 * dia;
+  return max(c, vec3(0.0));
+}
 void main(){
   vec3 d = normalize(vDir);
-  vec3 c = mix(uHorizonte, uTopo, pow(clamp(d.y, 0.0, 1.0), 0.55));
-  c = mix(c, uBaixo, smoothstep(-0.02, -0.6, d.y));
-  float s = max(dot(d, uSolDir.xyz), 0.0);
-  c += uDiscoCor * (smoothstep(1.0 - 0.0006 * uDisco, 1.0 - 0.0003 * uDisco, s) * 4.0 + pow(s, 14.0) * 0.14);
+  vec3 c;
+  if (uFisico > 0.5) {
+    c = ceuFisico(d);
+  } else {
+    c = mix(uHorizonte, uTopo, pow(clamp(d.y, 0.0, 1.0), 0.55));
+    c = mix(c, uBaixo, smoothstep(-0.02, -0.6, d.y));
+    float s = max(dot(d, uSolDir.xyz), 0.0);
+    c += uDiscoCor * (smoothstep(1.0 - 0.0006 * uDisco, 1.0 - 0.0003 * uDisco, s) * 4.0 + pow(s, 14.0) * 0.14);
+  }
 #ifdef MAPA_AMBIENTE
   if (uMapaNoCeu > 0.5) c = mapaEm(d, 0.0);
 #endif
-#ifdef ALTURA
-  c = mix(c, corDaNevoa(uCamara.xyz + d), nevoaAltura(uCamara.xyz + d * 400.0));
+#if !defined(LEVE) || defined(ALTURA)
+  if (uAr.x > 0.0) c = mix(c, corDaNevoa(uCamara.xyz + d), nevoaAltura(uCamara.xyz + d * 400.0));
 #endif
   saida_ = vec4(uQual.y > 0.5 ? c : pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), uQual.y > 0.5 ? 0.0 : 1.0);
 }`;
 
+/** Presets visuais de 1 clique (realistas/cinematográficos e estilizados/AA). */
+export const ESTILOS_AMBIENTE = {
+  cinematico: {
+    ceu: "fisico",
+    turbidez: 2.6,
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.05,
+    oclusao: 1.15,
+    sombraContacto: 0.65,
+    halo: 0.45,
+    suavizar: "fxaa",
+    nitidez: 0.25,
+    vinheta: 0.28,
+    saturacao: 1.04,
+    contraste: 1.06,
+    nevoa: true,
+    corNevoa: "#b8cee3",
+    nevoaPerto: 45,
+    nevoaLonge: 240,
+  },
+  dia_sol: {
+    ceu: "fisico",
+    turbidez: 2.0,
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.08,
+    oclusao: 1.0,
+    sombraContacto: 0.55,
+    halo: 0.35,
+    suavizar: "fxaa",
+    nitidez: 0.2,
+    vinheta: 0.18,
+    luzCeu: "#9ec5f5",
+    luzChao: "#665643",
+    nevoa: true,
+    corNevoa: "#c8dff5",
+    nevoaPerto: 60,
+    nevoaLonge: 280,
+  },
+  por_do_sol: {
+    ceu: "fisico",
+    turbidez: 4.6,
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.1,
+    oclusao: 1.05,
+    sombraContacto: 0.6,
+    halo: 0.65,
+    raios: 0.85,
+    rasteira: 0.014,
+    rasteiraAltura: 6,
+    suavizar: "fxaa",
+    nitidez: 0.2,
+    vinheta: 0.3,
+    temperatura: 0.26,
+    saturacao: 1.08,
+    luzCeu: "#e8a87c",
+    luzChao: "#4c352a",
+    nevoa: true,
+    corNevoa: "#e39f72",
+    nevoaPerto: 35,
+    nevoaLonge: 190,
+  },
+  nevoeiro: {
+    ceu: "fisico",
+    turbidez: 7.0,
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 0.96,
+    oclusao: 1.1,
+    sombraContacto: 0.5,
+    halo: 0.5,
+    raios: 1.1,
+    rasteira: 0.042,
+    rasteiraAltura: 8,
+    temperatura: -0.1,
+    contraste: 1.05,
+    luzCeu: "#a6b7c7",
+    luzChao: "#4c545c",
+    nevoa: true,
+    corNevoa: "#aebec9",
+    nevoaPerto: 14,
+    nevoaLonge: 95,
+  },
+  noite_neon: {
+    ceu: "gradiente",
+    topo: "#060916",
+    horizonte: "#131c36",
+    baixo: "#080b14",
+    luzCeu: "#2c4170",
+    luzChao: "#161224",
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.12,
+    oclusao: 1.15,
+    sombraContacto: 0.5,
+    halo: 1.1,
+    reflexos: 0.85,
+    luzRebatida: 0.5,
+    suavizar: "fxaa",
+    nitidez: 0.2,
+    vinheta: 0.35,
+    saturacao: 1.18,
+    contraste: 1.12,
+    nevoa: true,
+    corNevoa: "#111930",
+    nevoaPerto: 25,
+    nevoaLonge: 130,
+  },
+  estilizado: {
+    ceu: "gradiente",
+    topo: "#2c82e0",
+    horizonte: "#a8e0ff",
+    baixo: "#6fa882",
+    luzCeu: "#b9e0ff",
+    luzChao: "#6a6e4c",
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.08,
+    oclusao: 0.65,
+    sombraContacto: 0.35,
+    halo: 0.4,
+    suavizar: "fxaa",
+    nitidez: 0.15,
+    vinheta: 0.12,
+    saturacao: 1.18,
+    contraste: 1.04,
+    temperatura: 0.08,
+    nevoa: true,
+    corNevoa: "#b8e4ff",
+    nevoaPerto: 55,
+    nevoaLonge: 240,
+  },
+  ghibli: {
+    ceu: "fisico",
+    turbidez: 3.1,
+    qualidade: "alta",
+    tom: "agx",
+    exposicao: 1.12,
+    oclusao: 0.6,
+    sombraContacto: 0.3,
+    halo: 0.55,
+    suavizar: "fxaa",
+    vinheta: 0.14,
+    saturacao: 1.14,
+    contraste: 1.02,
+    temperatura: 0.14,
+    luzCeu: "#b8dcff",
+    luzChao: "#6b7346",
+    nevoa: true,
+    corNevoa: "#cde6f5",
+    nevoaPerto: 50,
+    nevoaLonge: 230,
+  },
+};
+
 export class Ambiente extends No3D {
   static juntavel = false;
   static descricao =
-    "O mundo à volta: céu, luz ambiente, névoa, qualidade gráfica e efeitos de cinema. Só um por cena.";
+    "O mundo à volta: céu (incluindo atmosfera física), luz ambiente, névoa, qualidade gráfica e presets de cinema. Só um por cena.";
   static props = {
-    ceu: P.opcao("gradiente", ["gradiente", "cor"], { grupo: "Céu", rotulo: "Tipo" }),
+    estilo: P.opcao("personalizado", ["personalizado", ...Object.keys(ESTILOS_AMBIENTE)], {
+      grupo: "Céu",
+      rotulo: "Estilo pronto",
+      dica: "Aplica num clique um visual calibrado (cinematográfico ou estilizado). Qualquer valor que mudares à mão vence o estilo.",
+    }),
+    ceu: P.opcao("gradiente", ["gradiente", "fisico", "cor"], { grupo: "Céu", rotulo: "Tipo" }),
+    turbidez: P.numero(2.5, {
+      grupo: "Céu",
+      min: 1,
+      max: 10,
+      passo: 0.1,
+      rotulo: "Turbidez atmosférica",
+      dica: "Só no céu «fisico»: 2 é ar limpo, 5+ dá neblina quente de fim de tarde.",
+    }),
     topo: P.cor("#3f78b8", { grupo: "Céu", rotulo: "Cor no alto" }),
     horizonte: P.cor("#c3d9ea", { grupo: "Céu", rotulo: "Cor no horizonte" }),
     baixo: P.cor("#7f8d99", { grupo: "Céu", rotulo: "Cor em baixo" }),
@@ -147,6 +351,46 @@ export class Ambiente extends No3D {
       dica: "Luz indireta colorida calculada no ecrã (SSGI): chão e paredes iluminadas tingem o que está perto. Só em «alta» ou «ultra».",
     }),
     vinheta: P.numero(0.25, { grupo: "Imagem", min: 0, max: 1, passo: 0.05 }),
+    tom: P.opcao("aces", ["aces", "agx"], {
+      grupo: "Imagem",
+      rotulo: "Curva de cinema",
+      dica: "«agx» preserva melhor cores vivas e luzes fortes sem queimar para amarelo.",
+    }),
+    sombraContacto: P.numero(0, {
+      grupo: "Imagem",
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      rotulo: "Sombras de contacto",
+      dica: "Micro-sombras no ecrã junto aos pés, relva e frestas. Só em «alta» ou «ultra».",
+    }),
+    suavizar: P.opcao("", ["", "fxaa"], {
+      grupo: "Imagem",
+      rotulo: "Suavizar arestas",
+      dica: "FXAA em pós-processamento para reduzir serrilhado.",
+    }),
+    nitidez: P.numero(0, {
+      grupo: "Imagem",
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      rotulo: "Nitidez (CAS)",
+      dica: "Realça detalhe fino nas bordas (estilo FidelityFX CAS).",
+    }),
+    movimento: P.numero(0, {
+      grupo: "Imagem",
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      rotulo: "Arrasto de movimento",
+    }),
+    grao: P.numero(0, {
+      grupo: "Imagem",
+      min: 0,
+      max: 1,
+      passo: 0.05,
+      rotulo: "Grão de cinema",
+    }),
     saturacao: P.numero(1, {
       grupo: "Correção de cor",
       min: 0,
@@ -225,20 +469,55 @@ export class Ambiente extends No3D {
   };
   static recursos = (p) => [p.efeito, p.luzAssada, p.mapaDeLuz].filter(Boolean);
 
+  /**
+   * Guarda as propriedades definidas explicitamente na criação para que vençam o preset escolhido.
+   * @param {string} [nome]
+   * @param {object | null} [props]
+   */
+  constructor(nome = "", props = null) {
+    super(nome, props);
+    /** @type {Set<string>} */
+    this._definidos = new Set(props ? Object.keys(props) : []);
+  }
+
+  /**
+   * Regista uma alteração manual de propriedade e aplica-a.
+   * @param {string} nome
+   * @param {unknown} valor
+   */
+  definir(nome, valor) {
+    if (nome !== "estilo") this._definidos.add(nome);
+    return super.definir(nome, valor);
+  }
+
+  /**
+   * Devolve o valor efetivo de uma propriedade, aplicando o preset quando não foi definida à mão.
+   * @param {string} nome
+   * @returns {unknown}
+   */
+  _v(nome) {
+    const atual = this[nome];
+    const preset = ESTILOS_AMBIENTE[this.estilo];
+    if (!preset || !(nome in preset) || this._definidos?.has(nome)) return atual;
+    const base = Ambiente.props[nome]?.valor;
+    return atual === base ? preset[nome] : atual;
+  }
+
   construir() {
     const r = this.jogo.render;
     this._mapa = this.mapaDeLuz
       ? r.prepararAmbiente(this.jogo.recursos.get(this.mapaDeLuz))
       : null;
     this._ar();
-    r.qualidadeDaCena(this.qualidade);
+    r.qualidadeDaCena(this._v("qualidade"));
     r.efeito = this.efeito ? this.jogo.recursos.get(this.efeito) : null;
     if (this.luzAssada)
       r.carregarSondas(this.jogo.recursos.enderecoDe(this.luzAssada)).catch((e) =>
         console.error("luz assada:", e.message),
       );
     else r.tirarSondas();
-    if (this.ceu !== "gradiente" && !this._mapaNoFundo) return;
+    const tipoCeu = this._v("ceu");
+    if (tipoCeu !== "gradiente" && tipoCeu !== "fisico" && !this._mapaNoFundo) return;
     this._mat = cacheDe(r).ceu ??= r.material({
       fundo: true,
       duplaFace: true,
@@ -251,6 +530,8 @@ export class Ambiente extends No3D {
         uBaixo: [0, 0, 0],
         uDiscoCor: [0, 0, 0],
         uDisco: 1,
+        uFisico: 0,
+        uTurbidez: 2.5,
         uMapaNoCeu: 0,
       },
     });
@@ -263,9 +544,18 @@ export class Ambiente extends No3D {
   }
   _ar() {
     const r = this.jogo.render;
-    r.fundo = this.horizonte;
-    r.ceu = this.ceu === "gradiente" ? { topo: this.topo, horizonte: this.horizonte } : null;
-    r.ambiente = { ceu: this.luzCeu, chao: this.luzChao };
+    const tipoCeu = this._v("ceu");
+    const topo = this._v("topo");
+    const horizonte = this._v("horizonte");
+    const corNevoa = this._v("corNevoa");
+    const nevoa = this._v("nevoa");
+    const nevoaPerto = this._v("nevoaPerto");
+    const nevoaLonge = this._v("nevoaLonge");
+    const rasteira = this._v("rasteira");
+    const raios = this._v("raios");
+    r.fundo = horizonte;
+    r.ceu = tipoCeu === "gradiente" || tipoCeu === "fisico" ? { topo, horizonte } : null;
+    r.ambiente = { ceu: this._v("luzCeu"), chao: this._v("luzChao") };
     if (this._mapa) {
       Object.assign(r.ambiente, {
         mapa: this._mapa,
@@ -273,21 +563,21 @@ export class Ambiente extends No3D {
         rodar: this.rodarMapa,
       });
     }
-    r.nevoa = this.nevoa
+    r.nevoa = nevoa
       ? {
-          cor: this.corNevoa,
-          perto: this.nevoaPerto,
-          longe: Math.max(this.nevoaLonge, this.nevoaPerto + 0.1),
+          cor: corNevoa,
+          perto: nevoaPerto,
+          longe: Math.max(nevoaLonge, nevoaPerto + 0.1),
         }
       : null;
     r.ar =
-      this.rasteira > 0 || this.raios > 0
+      rasteira > 0 || raios > 0
         ? {
-            cor: this.corNevoa,
-            densidade: this.rasteira,
-            base: this.rasteiraBase,
-            altura: this.rasteiraAltura,
-            raios: this.raios,
+            cor: corNevoa,
+            densidade: rasteira,
+            base: this._v("rasteiraBase"),
+            altura: this._v("rasteiraAltura"),
+            raios,
           }
         : null;
     if (r._campo || this.alcance !== 48 || this.marcasDuram !== 120) {
@@ -296,19 +586,25 @@ export class Ambiente extends No3D {
     }
     r.cinema = {
       ...r.cinema,
-      exposicao: this.exposicao,
-      halo: this.halo,
-      oclusao: this.oclusao,
-      reflexos: this.reflexos,
-      luzRebatida: this.luzRebatida,
-      vinheta: this.vinheta,
-      saturacao: this.saturacao,
-      contraste: this.contraste,
-      temperatura: this.temperatura,
+      exposicao: this._v("exposicao"),
+      halo: this._v("halo"),
+      oclusao: this._v("oclusao"),
+      reflexos: this._v("reflexos"),
+      luzRebatida: this._v("luzRebatida"),
+      vinheta: this._v("vinheta"),
+      tom: this._v("tom"),
+      sombraContacto: this._v("sombraContacto"),
+      suavizar: this._v("suavizar"),
+      nitidez: this._v("nitidez"),
+      movimento: this._v("movimento"),
+      grao: this._v("grao"),
+      saturacao: this._v("saturacao"),
+      contraste: this._v("contraste"),
+      temperatura: this._v("temperatura"),
     };
   }
   _mudarLeve(nome) {
-    const refazem = ["ceu", "qualidade", "efeito", "luzAssada", "mapaDeLuz", "mapaNoCeu"];
+    const refazem = ["estilo", "ceu", "qualidade", "efeito", "luzAssada", "mapaDeLuz", "mapaNoCeu"];
     if (refazem.includes(nome)) return false;
     this._ar();
     return true;
@@ -325,15 +621,17 @@ export class Ambiente extends No3D {
     const r = this.jogo.render;
     const u = this._mat.uniforms;
     for (const [n, v] of [
-      ["uTopo", this.topo],
-      ["uHorizonte", this.horizonte],
-      ["uBaixo", this.baixo],
+      ["uTopo", this._v("topo")],
+      ["uHorizonte", this._v("horizonte")],
+      ["uBaixo", this._v("baixo")],
     ])
       u[n] = corLinear(v);
     u.uDiscoCor = corLinear(r.sol.cor).map((v) =>
       this.disco > 0 ? v * Math.min(2, r.sol.intensidade) : 0,
     );
     u.uDisco = Math.max(0.01, this.disco);
+    u.uFisico = this._v("ceu") === "fisico" ? 1 : 0;
+    u.uTurbidez = this._v("turbidez");
     u.uMapaNoCeu = this._mapaNoFundo ? 1 : 0;
     this.irCom(r.camara);
   }

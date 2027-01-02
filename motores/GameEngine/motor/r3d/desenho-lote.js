@@ -269,6 +269,80 @@ export class Lote {
       gl.bufferData(gl.ARRAY_BUFFER, v.cap * 32, gl.DYNAMIC_DRAW);
     }
     v.vao = this._vao(v.bufT, v.bufE);
+    v._base = 0;
+  }
+
+  /** Garante o registo de vista para a passagem «qual». */
+  _obterVista(qual) {
+    let v = this.vistas[qual];
+    if (!v)
+      v = this.vistas[qual] = {
+        vao: null,
+        bufT: null,
+        bufE: null,
+        n: 0,
+        cap: 0,
+        visto: new Uint8Array(0),
+        velha: true,
+        copia: null,
+        uma: false,
+        descanso: 0,
+        versao: -1,
+        _base: 0,
+      };
+    return v;
+  }
+
+  /**
+   * Copia as instâncias indicadas em «indices» (comprimento «total») na ordem dada para os buffers da vista.
+   * Usado na ordenação de transparentes de trás para a frente.
+   * @param {number} qual
+   * @param {number[]} indices
+   * @param {number} total
+   */
+  subirOrdenados(qual, indices, total) {
+    const v = this._obterVista(qual);
+    this._caber(v, total);
+    const d = this.desenho;
+    const gl = d.gl;
+    const junto =
+      d._junto && d._junto.length >= total * 8
+        ? d._junto
+        : (d._junto = new Float32Array(Math.max(1024, total * 16)));
+    for (const [origem, buf] of [
+      [this.t, v.bufT],
+      [this.e, v.bufE],
+    ]) {
+      for (let j = 0; j < total; j++) {
+        const o = indices[j] * 8;
+        const dst = j * 8;
+        for (let k = 0; k < 8; k++) junto[dst + k] = origem[o + k];
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, junto, 0, total * 8);
+    }
+    v.n = total;
+    v.velha = true;
+    return v;
+  }
+
+  /**
+   * Aponta os atributos de instância do VAO da vista para o deslocamento «base» (em instâncias).
+   * @param {object} v Vista devolvida por subirOrdenados().
+   * @param {number} base Índice inicial dentro de v.bufT / v.bufE.
+   */
+  apontarOrdenados(v, base) {
+    if (v._base === base) return;
+    v._base = base;
+    const gl = this.desenho.gl;
+    const off = base * 32;
+    gl.bindVertexArray(v.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, v.bufT);
+    gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, off);
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, off + 16);
+    gl.bindBuffer(gl.ARRAY_BUFFER, v.bufE);
+    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, off);
+    gl.vertexAttribPointer(7, 4, gl.FLOAT, false, 32, off + 16);
   }
 
   // cópias que se mexem ou trocam de nível não têm zonas: vê uma a uma

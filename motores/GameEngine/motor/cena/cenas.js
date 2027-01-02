@@ -34,7 +34,7 @@ import { Cabelo } from "./cabelo.js";
 import { SincronizadorRede } from "./rede.js";
 import { Sprite } from "./sprite.js";
 import { Bocados } from "./bocados.js";
-import { Dispersao, Letreiro, Som, Temporizador, Terreno } from "./mundo.js";
+import { Dispersao, Letreiro, MultiMalha, Relva, Som, Temporizador, Terreno } from "./mundo.js";
 import { Agitador, Fogo, Fumo, NevoaRasteira } from "./fluidos.js";
 import { Vento } from "./vento.js";
 import { Inimigo, Navegacao, Projetil } from "./inteligencia.js";
@@ -120,6 +120,8 @@ export const TIPOS = new Map(
     SincronizadorRede,
     Terreno,
     Dispersao,
+    MultiMalha,
+    Relva,
     Decalque,
     Rasto,
     Sprite,
@@ -216,6 +218,8 @@ export const GRUPOS_DE_TIPOS = {
     "Cabelo",
     "Terreno",
     "Dispersao",
+    "MultiMalha",
+    "Relva",
     "Decalque",
     "Rasto",
     "Sprite",

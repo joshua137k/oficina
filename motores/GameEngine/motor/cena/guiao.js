@@ -37,6 +37,9 @@ export class Guiao {
   get input() {
     return this.jogo.input;
   }
+  get fisica() {
+    return this.jogo?.fisica ?? null;
+  }
 
   /** Outro nó da cena, por caminho a partir deste: this.obter("../Jogador"). Com «/» no início parte da raiz da cena. */
   obter(caminho) {

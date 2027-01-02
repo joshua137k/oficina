@@ -1,5 +1,6 @@
 // Carregamento de ficheiros do jogo. O tipo é escolhido pela extensão.
 import { carregarGltf, lerImagem } from "../r3d/gltf.js";
+import { lerKtx2 } from "../r3d/descomprimir.js";
 import { lerHdr } from "../r3d/hdr.js";
 import { lerFios } from "../r3d/fios-ficheiro.js";
 
@@ -50,6 +51,7 @@ export class Recursos {
     if (ext === "json") return r.json();
     if (ext === "hdr") return lerHdr(await r.arrayBuffer());
     if (ext === "fios") return lerFios(await r.arrayBuffer());
+    if (ext === "ktx2") return lerKtx2(await r.arrayBuffer(), (outro) => this.pedir(outro));
     if (["png", "jpg", "jpeg", "webp"].includes(ext)) return this.imagem(await r.blob(), url);
     if (["ogg", "mp3", "wav", "m4a"].includes(ext)) return r.arrayBuffer();
     return r.text();

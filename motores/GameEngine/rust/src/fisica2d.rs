@@ -1,4 +1,6 @@
 use rapier2d::control::{CharacterCollision, KinematicCharacterController};
+use rapier2d::parry::query::details::ShapeCastOptions;
+use rapier2d::parry::query::{DefaultQueryDispatcher, QueryDispatcher};
 use rapier2d::prelude::*;
 use std::f32::consts::{PI, TAU};
 use wasm_bindgen::prelude::*;
@@ -254,6 +256,19 @@ impl Mundo2D {
         }
     }
 
+    /// Camadas 2D: «sou» são os bits das camadas deste corpo, «choco» os das camadas com que choca.
+    pub fn camadas(&mut self, id: u32, sou: u32, choco: u32) {
+        let Some(h) = self.corpo(id) else { return };
+        let g = InteractionGroups::new(
+            Group::from_bits_truncate(sou),
+            Group::from_bits_truncate(choco),
+            InteractionTestMode::And,
+        );
+        for c in self.mundo.bodies[h].colliders().to_vec() {
+            self.mundo.colliders[c].set_collision_groups(g);
+        }
+    }
+
     pub fn massa(&self, id: u32) -> f32 {
         self.corpo(id)
             .map_or(0.0, |h| if self.mundo.bodies[h].is_dynamic() { self.mundo.bodies[h].mass() } else { 0.0 })
@@ -471,10 +486,170 @@ impl Mundo2D {
         }
     }
 
+    /// Todos os corpos 2D que se sobrepõem a uma forma (0 caixa, 1 bola/círculo, 2 cápsula).
+    /// Devolve grupos de 6 floats: [id, distancia, px, py, nx, ny], ordenados por distância.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sobrepoem_forma(
+        &self,
+        forma: u32,
+        px: f32,
+        py: f32,
+        angulo: f32,
+        a: f32,
+        b: f32,
+        ignorar: &[u32],
+        apenas: u32,
+        atravessa: u32,
+        fixos: bool,
+        sensores: bool,
+    ) -> Vec<f32> {
+        let shape = forma_consulta_2d(forma, a, b);
+        let pos = Pose::new(Vector::new(px, py), angulo);
+        let centro = Vector::new(px, py);
+        let filtro_base = if fixos { QueryFilter::only_fixed() } else { QueryFilter::default() };
+        let filtro_base = if sensores { filtro_base } else { filtro_base.exclude_sensors() };
+        let pred = |_h: ColliderHandle, col: &Collider| {
+            passa_filtro_2d(col, ignorar, apenas, atravessa)
+        };
+        let filtro = filtro_base.predicate(&pred);
+        let consultas = self.mundo.query_pipeline_with_filter(filtro);
+        let mut achados: Vec<(f32, [f32; 6])> = Vec::new();
+        for (_, col) in consultas.intersect_shape(pos, &*shape) {
+            let id = col.user_data as f32;
+            let col_pos = col.position();
+            let (ponto, normal, dist) = match DefaultQueryDispatcher.contact(&(col_pos.inverse() * pos), col.shape(), &*shape, 0.01) {
+                Ok(Some(t)) => {
+                    let wp = col_pos.transform_point(t.point1);
+                    let wn = (col_pos.rotation * t.normal1).normalize_or_zero();
+                    let n = if wn.length_squared() > 1e-6 { wn } else { Vector::Y };
+                    (wp, n, (wp - centro).length())
+                }
+                _ => {
+                    let proj = col.shape().project_point(col_pos, centro, true);
+                    let v = centro - proj.point;
+                    let d = v.length();
+                    let n = if d > 1e-6 { v / d } else { Vector::Y };
+                    (proj.point, n, d)
+                }
+            };
+            achados.push((dist, [id, dist, ponto.x, ponto.y, normal.x, normal.y]));
+        }
+        achados.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut saida = Vec::with_capacity(achados.len() * 6);
+        for (_, item) in achados {
+            saida.extend_from_slice(&item);
+        }
+        saida
+    }
+
+    /// Varre uma forma 2D (0 caixa, 1 bola/círculo, 2 cápsula) ao longo de um segmento.
+    /// Devolve grupos de 6 floats: [id, distancia, px, py, nx, ny] (1 impacto, ou vários se «todos»).
+    #[allow(clippy::too_many_arguments)]
+    pub fn varrer_forma(
+        &self,
+        forma: u32,
+        ox: f32,
+        oy: f32,
+        angulo: f32,
+        dx: f32,
+        dy: f32,
+        max_dist: f32,
+        a: f32,
+        b: f32,
+        ignorar: &[u32],
+        apenas: u32,
+        atravessa: u32,
+        fixos: bool,
+        sensores: bool,
+        todos: bool,
+    ) -> Vec<f32> {
+        let dir_raw = Vector::new(dx, dy);
+        let comp = dir_raw.length();
+        if comp <= 1e-6 || max_dist <= 0.0 {
+            let mut hits = self.sobrepoem_forma(forma, ox, oy, angulo, a, b, ignorar, apenas, atravessa, fixos, sensores);
+            let passo = 6;
+            let mut idx = 0;
+            while idx + passo <= hits.len() {
+                hits[idx + 1] = 0.0;
+                idx += passo;
+            }
+            if !todos && hits.len() > passo {
+                hits.truncate(passo);
+            }
+            return hits;
+        }
+        let dir = dir_raw / comp;
+        let shape = forma_consulta_2d(forma, a, b);
+        let pos = Pose::new(Vector::new(ox, oy), angulo);
+        let opcoes = ShapeCastOptions {
+            max_time_of_impact: max_dist,
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            compute_impact_geometry_on_penetration: true,
+        };
+        let mut vistos: Vec<ColliderHandle> = Vec::new();
+        let mut saida: Vec<f32> = Vec::new();
+        let limite = if todos { 64 } else { 1 };
+        for _ in 0..limite {
+            let filtro_base = if fixos { QueryFilter::only_fixed() } else { QueryFilter::default() };
+            let filtro_base = if sensores { filtro_base } else { filtro_base.exclude_sensors() };
+            let pred = |h: ColliderHandle, col: &Collider| {
+                !vistos.contains(&h) && passa_filtro_2d(col, ignorar, apenas, atravessa)
+            };
+            let filtro = filtro_base.predicate(&pred);
+            let consultas = self.mundo.query_pipeline_with_filter(filtro);
+            let Some((h, hit)) = consultas.cast_shape(&pos, dir, &*shape, opcoes) else {
+                break;
+            };
+            let col = &self.mundo.colliders[h];
+            let n = if hit.normal1.length_squared() > 1e-6 {
+                hit.normal1.normalize()
+            } else {
+                -dir
+            };
+            let p = hit.witness1;
+            saida.extend_from_slice(&[col.user_data as f32, hit.time_of_impact, p.x, p.y, n.x, n.y]);
+            if !todos {
+                break;
+            }
+            vistos.push(h);
+        }
+        saida
+    }
+
     /// Eventos desde a última leitura: grupos [começou(1)/acabou(0), a, b, sensor].
     pub fn eventos(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.eventos)
     }
+}
+
+/// Constrói a forma usada em sobrepoem_forma e varrer_forma (2D).
+fn forma_consulta_2d(forma: u32, a: f32, b: f32) -> SharedShape {
+    match forma {
+        1 => SharedShape::ball(a.max(1e-4)),
+        2 => SharedShape::capsule_y(b.max(1e-4), a.max(1e-4)),
+        _ => SharedShape::cuboid(a.max(1e-4), b.max(1e-4)),
+    }
+}
+
+/// Verifica se um collider 2D entra na consulta, respeitando semChoques, ignorar, apenas e atravessa.
+fn passa_filtro_2d(col: &Collider, ignorar: &[u32], apenas: u32, atravessa: u32) -> bool {
+    let grupos = col.collision_groups();
+    if grupos.filter.bits() == 0 {
+        return false;
+    }
+    let id = col.user_data as u32;
+    if ignorar.contains(&id) {
+        return false;
+    }
+    let m = grupos.memberships.bits();
+    if apenas != 0 && (m == u32::MAX || (m & apenas) == 0) {
+        return false;
+    }
+    if atravessa != 0 && m != u32::MAX && (m & atravessa) != 0 {
+        return false;
+    }
+    true
 }
 
 impl Mundo2D {

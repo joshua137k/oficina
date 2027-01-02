@@ -19,6 +19,7 @@ import { erroNasAnimacoesDoSprite } from "../../motores/GameEngine/motor/cena/sp
 import { verTileset } from "../../motores/GameEngine/motor/r2d/mosaicos.js";
 import * as P from "./projetos.mjs";
 import { emTexto, relatorio } from "./legivel.mjs";
+import { dicasDeOtimizacao3d } from "./otimizar-diagnostico.mjs";
 
 const SEMPRE = new Set([
   "pos",
@@ -675,6 +676,7 @@ export async function verificarProjeto(p) {
     }
   }
 
+  const otimizacao = dicasDeOtimizacao3d(p, cenasCarregadas);
   const ok = erros.length === 0;
   const resumo = `${cenasResumo.length} ${cenasResumo.length === 1 ? "cena verificada" : "cenas verificadas"}: ${erros.length} ${erros.length === 1 ? "erro" : "erros"}, ${avisos.length} ${avisos.length === 1 ? "aviso" : "avisos"}.`;
   // não é um erro: o jogo corre na mesma, mas quem o ler não o percebe
@@ -683,7 +685,7 @@ export async function verificarProjeto(p) {
     linha: r.problemas[0].linhas[0],
     mensagem: emTexto(r).slice(r.ficheiro.length + 2),
   }));
-  return { ok, projeto: p.nome, cenas: cenasResumo, erros, avisos, codigo, resumo };
+  return { ok, projeto: p.nome, cenas: cenasResumo, erros, avisos, otimizacao, codigo, resumo };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -702,6 +704,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`  [ERRO]  ${e.cena}${e.no ? " · " + e.no : ""}: ${e.mensagem}`);
   for (const a of r.avisos)
     console.log(`  [AVISO] ${a.cena}${a.no ? " · " + a.no : ""}: ${a.mensagem}`);
+  for (const o of r.otimizacao ?? [])
+    console.log(`  [OTIMIZAR] ${o.cena}${o.no ? " · " + o.no : ""}: ${o.mensagem}`);
   for (const c of r.codigo) console.log(`  [LER]   ${c.ficheiro}: ${c.mensagem}`);
   process.exit(r.ok ? 0 : 1);
 }

@@ -1,0 +1,16 @@
+Descodificadores locais para compressão 3D no GameEngine (carregados sob demanda, sem CDN):
+
+- meshopt_decoder.mjs
+  Origem: meshoptimizer (Arseny Kapoulkine)
+  Licença: MIT
+  Extensão glTF: EXT_meshopt_compression
+
+- draco_wasm_wrapper.mjs e draco_decoder.wasm
+  Origem: Google Draco (build glTF)
+  Licença: Apache License 2.0
+  Extensão glTF: KHR_draco_mesh_compression
+
+- basis_transcoder.mjs e basis_transcoder.wasm
+  Origem: Binomial Basis Universal
+  Licença: Apache License 2.0
+  Extensões: KHR_texture_basisu e texturas .ktx2 (ETC1S / UASTC)

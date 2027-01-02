@@ -235,7 +235,7 @@ export class Terreno extends No3D {
     this.jogo.render.atualizarParte(this.geo, []);
     if (!this._semCorpo) this._porCorpo();
     (function ver(n, t) {
-      if (n instanceof Dispersao) n._assentar(t);
+      if (typeof n._assentar === "function") n._assentar(t);
       n.filhos.forEach((f) => ver(f, t));
     })(this.arvore.raiz, this);
   }

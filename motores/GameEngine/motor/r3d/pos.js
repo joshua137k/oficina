@@ -40,24 +40,64 @@ const FS_OCLUSAO =
   CABECA +
   POSICAO +
   `
+float integrarFatia(float h1, float h2, float gamma, float cosN) {
+  float a1 = gamma + max(-acos(clamp(h1, -1.0, 1.0)) - gamma, -1.5707963);
+  float a2 = gamma + min(acos(clamp(h2, -1.0, 1.0)) - gamma, 1.5707963);
+  float sinG = sin(gamma);
+  float i1 = -cos(2.0 * a1 - gamma) + cosN + 2.0 * a1 * sinG;
+  float i2 = -cos(2.0 * a2 - gamma) + cosN + 2.0 * a2 * sinG;
+  return 0.25 * (i1 + i2);
+}
 void main(){
-  // um píxel a meia resolução cai no canto de 4 texéis: escolhe sempre o mesmo, senão as vizinhas saem erradas
+  // GTAO (Ground Truth Ambient Occlusion): integra o horizonte em 3 fatias rotacionadas por píxel
   vec2 tam = vec2(textureSize(uFundo, 0));
   vec2 uv = (floor(vUv * tam - 0.25) + 0.5) / tam;
   vec3 p = posicaoEm(uv);
-  if (-p.z > uProj.w * 0.95) { saida_ = vec4(1.0); return; }
+  float dist = -p.z;
+  if (dist > uProj.w * 0.95) { saida_ = vec4(1.0); return; }
   vec3 n = normalEm(uv, p);
-  const float RAIO = 0.7;
-  float volta = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  vec2 alcance = 0.5 * RAIO * uProj.xy / -p.z;
-  float soma = 0.0;
-  for (int i = 0; i < 12; i++) {
-    float r = (float(i) + 0.5) / 12.0, a = volta + float(i) * 2.3999632;
-    vec3 v = posicaoEm(uv + vec2(cos(a), sin(a)) * r * alcance) - p;
-    float d2 = dot(v, v);
-    soma += max(0.0, dot(v, n) - 0.02 - 0.002 * -p.z) / (d2 + 0.05) * max(0.0, 1.0 - d2 / (RAIO * RAIO));
+  vec3 V = normalize(-p);
+  const float RAIO = 0.85;
+  vec2 alcance = clamp(0.5 * RAIO * uProj.xy / max(dist, 0.08), vec2(0.002), vec2(0.16));
+  float dBias = 0.025 + 0.0025 * dist;
+  float ruidoA = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float ruidoB = fract(ruidoA * 17.137);
+  float vis = 0.0;
+  for (int f = 0; f < 3; f++) {
+    float ang = (float(f) + ruidoA) * 1.04719755;
+    vec2 dir2 = vec2(cos(ang), sin(ang));
+    vec3 dirV = vec3(dir2, 0.0);
+    vec3 orthoDir = dirV - dot(dirV, V) * V;
+    vec3 eixo = normalize(cross(dirV, V));
+    vec3 projN = n - eixo * dot(n, eixo);
+    float projNLen = max(length(projN), 1e-4);
+    float cosN = clamp(dot(projN, V) / projNLen, -1.0, 1.0);
+    float gamma = sign(dot(orthoDir, projN)) * acos(cosN);
+    float h1 = -1.0;
+    float h2 = -1.0;
+    for (int s = 0; s < 3; s++) {
+      float passo = (float(s) + 0.35 + 0.65 * ruidoB) / 3.0;
+      vec2 desvio = dir2 * (passo * passo) * alcance;
+      vec3 q1 = posicaoEm(clamp(uv - desvio, vec2(0.002), vec2(0.998))) - p;
+      float d1 = length(q1);
+      float queda1 = 1.0 - smoothstep(RAIO * 0.5, RAIO, d1);
+      if (d1 > dBias && queda1 > 0.0 && dot(q1, n) > dBias) {
+        float c1 = dot(q1 / d1, V);
+        h1 = max(h1, mix(-1.0, c1, queda1));
+      }
+      vec3 q2 = posicaoEm(clamp(uv + desvio, vec2(0.002), vec2(0.998))) - p;
+      float d2 = length(q2);
+      float queda2 = 1.0 - smoothstep(RAIO * 0.5, RAIO, d2);
+      if (d2 > dBias && queda2 > 0.0 && dot(q2, n) > dBias) {
+        float c2 = dot(q2 / d2, V);
+        h2 = max(h2, mix(-1.0, c2, queda2));
+      }
+    }
+    vis += projNLen * integrarFatia(h1, h2, gamma, cosN);
   }
-  saida_ = vec4(clamp(1.0 - soma * 0.22, 0.0, 1.0));
+  float ao = clamp(vis / 3.0, 0.0, 1.0);
+  ao = mix(0.22, 1.0, clamp(ao + 0.16 * ao * (1.0 - ao), 0.0, 1.0));
+  saida_ = vec4(ao);
 }`;
 
 const FS_REDUZIR =
@@ -65,16 +105,47 @@ const FS_REDUZIR =
   `
 uniform sampler2D uImagem;
 uniform float uLimiar;
+float lumaBloom(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 joelhoSuave(vec3 c) {
+  float l = max(lumaBloom(c), 1e-4);
+  float joelho = uLimiar * 0.5;
+  float suave = clamp(l - uLimiar + joelho, 0.0, 2.0 * joelho);
+  suave = (suave * suave) / max(4.0 * joelho, 1e-4);
+  float peso = max(suave, l - uLimiar) / l;
+  return min(c * max(peso, 0.0), vec3(16.0));
+}
+vec3 karis(vec3 a, vec3 b, vec3 c, vec3 d) {
+  vec3 m = (a + b + c + d) * 0.25;
+  return m / (1.0 + lumaBloom(m));
+}
 void main(){
+  // Filtro de 13 amostras (estilo Unreal Engine) com média de Karis no 1.º nível para eliminar cintilação
   vec2 t = 1.0 / vec2(textureSize(uImagem, 0));
-  vec3 c = (texture(uImagem, vUv + t * vec2(-1.0, -1.0)).rgb + texture(uImagem, vUv + t * vec2(1.0, -1.0)).rgb
-          + texture(uImagem, vUv + t * vec2(-1.0, 1.0)).rgb + texture(uImagem, vUv + t * vec2(1.0, 1.0)).rgb) * 0.25;
+  vec3 a = texture(uImagem, vUv + t * vec2(-2.0,  2.0)).rgb;
+  vec3 b = texture(uImagem, vUv + t * vec2( 0.0,  2.0)).rgb;
+  vec3 c = texture(uImagem, vUv + t * vec2( 2.0,  2.0)).rgb;
+  vec3 d = texture(uImagem, vUv + t * vec2(-2.0,  0.0)).rgb;
+  vec3 e = texture(uImagem, vUv).rgb;
+  vec3 f = texture(uImagem, vUv + t * vec2( 2.0,  0.0)).rgb;
+  vec3 g = texture(uImagem, vUv + t * vec2(-2.0, -2.0)).rgb;
+  vec3 h = texture(uImagem, vUv + t * vec2( 0.0, -2.0)).rgb;
+  vec3 i = texture(uImagem, vUv + t * vec2( 2.0, -2.0)).rgb;
+  vec3 j = texture(uImagem, vUv + t * vec2(-1.0,  1.0)).rgb;
+  vec3 k = texture(uImagem, vUv + t * vec2( 1.0,  1.0)).rgb;
+  vec3 l = texture(uImagem, vUv + t * vec2(-1.0, -1.0)).rgb;
+  vec3 m = texture(uImagem, vUv + t * vec2( 1.0, -1.0)).rgb;
+  vec3 saida;
   if (uLimiar > 0.0) {
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c *= max(0.0, l - uLimiar) / max(l, 1e-4);
-    c = min(c, vec3(12.0));
+    vec3 g0 = karis(joelhoSuave(j), joelhoSuave(k), joelhoSuave(l), joelhoSuave(m));
+    vec3 g1 = karis(joelhoSuave(a), joelhoSuave(b), joelhoSuave(d), joelhoSuave(e));
+    vec3 g2 = karis(joelhoSuave(b), joelhoSuave(c), joelhoSuave(e), joelhoSuave(f));
+    vec3 g3 = karis(joelhoSuave(d), joelhoSuave(e), joelhoSuave(g), joelhoSuave(h));
+    vec3 g4 = karis(joelhoSuave(e), joelhoSuave(f), joelhoSuave(h), joelhoSuave(i));
+    saida = g0 * 0.5 + (g1 + g2 + g3 + g4) * 0.125;
+  } else {
+    saida = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
   }
-  saida_ = vec4(c, 1.0);
+  saida_ = vec4(max(saida, vec3(0.0)), 1.0);
 }`;
 
 const FS_AMPLIAR =
@@ -357,8 +428,7 @@ const NIVEIS_HALO = 5;
 /** Os passes que só alguns efeitos usam: onde se guarda, o código e o nome que aparece nos erros. */
 const PASSES_OPCIONAIS = [
   ["pRebate", () => FS_REBATE, "luz rebatida"],
-  ["pRaios", () => fsRaios(false), "raios de sol"],
-  ["pRaiosLonge", () => fsRaios(true), "raios de sol"],
+  ["pRaios", () => fsRaios(true), "raios de sol"],
   ["pFinalCor", () => fsFinal(true), "acabamento com cor"],
 ];
 
@@ -368,13 +438,36 @@ export class Pos {
     this.suave = suave;
     this.l = 0;
     this.a = 0;
-    this.pOclusao = programa(gl, VS_ECRA, FS_OCLUSAO, "oclusão ambiente");
-    this.pReduzir = programa(gl, VS_ECRA, FS_REDUZIR, "halo (reduzir)");
-    this.pAmpliar = programa(gl, VS_ECRA, FS_AMPLIAR, "halo (ampliar)");
-    this.pFinal = programa(gl, VS_ECRA, fsFinal(false), "acabamento");
+    const paralelo = !!gl.getExtension("KHR_parallel_shader_compile");
+    this.pOclusao = this._criarPasse(FS_OCLUSAO, "oclusão ambiente", paralelo);
+    this.pReduzir = this._criarPasse(FS_REDUZIR, "halo (reduzir)", paralelo);
+    this.pAmpliar = this._criarPasse(FS_AMPLIAR, "halo (ampliar)", paralelo);
+    this.pFinal = this._criarPasse(fsFinal(false), "acabamento", paralelo);
     this.vao = gl.createVertexArray();
     this.alvos = [];
-    if (gl.getExtension("KHR_parallel_shader_compile")) this._pedirOpcionais();
+    if (paralelo) this._pedirOpcionais();
+  }
+
+  _criarPasse(fragmentos, nome, paralelo) {
+    const p = programa(this.gl, VS_ECRA, fragmentos, nome, paralelo);
+    p.porLigar = paralelo;
+    return p;
+  }
+
+  /** Garante que um programa de pós-processamento terminou de ligar. */
+  _pronto(p) {
+    if (p.porLigar) {
+      p.porLigar = false;
+      p.acabar();
+    }
+    return p;
+  }
+
+  /** Todos os programas do Pos ainda em compilação paralela, para render.pronto() esperar por eles. */
+  programasPendentes() {
+    const todos = [this.pOclusao, this.pReduzir, this.pAmpliar, this.pFinal];
+    for (const [campo] of PASSES_OPCIONAIS) if (this[campo]) todos.push(this[campo]);
+    return todos.filter((p) => p?.porLigar);
   }
 
   /**
@@ -383,15 +476,13 @@ export class Pos {
    */
   _pedirOpcionais() {
     for (const [campo, fragmentos, nome] of PASSES_OPCIONAIS) {
-      const p = programa(this.gl, VS_ECRA, fragmentos(), nome, true);
-      p.porLigar = true;
-      this[campo] = p;
+      this[campo] = this._criarPasse(fragmentos(), nome, true);
     }
   }
 
   /**
    * Um passe opcional pronto a usar. Se a placa ainda o compila, espera por ele.
-   * @param {"pRebate" | "pRaios" | "pRaiosLonge" | "pFinalCor"} campo Onde o programa fica guardado.
+   * @param {"pRebate" | "pRaios" | "pFinalCor"} campo Onde o programa fica guardado.
    * @returns {object}
    */
   _passeOpcional(campo) {
@@ -400,11 +491,7 @@ export class Pos {
       const [, fragmentos, nome] = PASSES_OPCIONAIS.find((passe) => passe[0] === campo);
       p = this[campo] = programa(this.gl, VS_ECRA, fragmentos(), nome);
     }
-    if (p.porLigar) {
-      p.porLigar = false;
-      p.acabar();
-    }
-    return p;
+    return this._pronto(p);
   }
 
   _textura(l, a, formato, filtro) {
@@ -506,9 +593,7 @@ export class Pos {
   terminar(destino, o) {
     const gl = this.gl;
     const passeRebate = o.luzRebatida > 0 ? this._passeOpcional("pRebate") : null;
-    const passeRaios = o.raios
-      ? this._passeOpcional(o.raios.longe ? "pRaiosLonge" : "pRaios")
-      : null;
+    const passeRaios = o.raios ? this._passeOpcional("pRaios") : null;
     const passeCor = o.cor ? this._passeOpcional("pFinalCor") : null;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboCena);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.cena.fbo);
@@ -544,7 +629,7 @@ export class Pos {
     }
 
     if (o.oclusao > 0) {
-      const p = this.pOclusao;
+      const p = this._pronto(this.pOclusao);
       gl.useProgram(p.p);
       this._ligar(p, "uFundo", 0, this.fundo);
       gl.uniform4fv(p.u("uProj"), o.proj);
@@ -584,14 +669,14 @@ export class Pos {
       }
     }
     if (o.halo > 0) {
-      let p = this.pReduzir;
+      let p = this._pronto(this.pReduzir);
       gl.useProgram(p.p);
       for (let i = 0; i < NIVEIS_HALO; i++) {
         this._ligar(p, "uImagem", 0, i ? this.halo[i - 1].t : this.cena.t);
         gl.uniform1f(p.u("uLimiar"), i ? 0 : 1);
         this._passar(this.halo[i]);
       }
-      p = this.pAmpliar;
+      p = this._pronto(this.pAmpliar);
       gl.useProgram(p.p);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -602,7 +687,7 @@ export class Pos {
       gl.disable(gl.BLEND);
     }
 
-    const p = passeCor ?? this.pFinal;
+    const p = passeCor ?? this._pronto(this.pFinal);
     gl.bindFramebuffer(gl.FRAMEBUFFER, destino);
     gl.viewport(0, 0, this.l, this.a);
     gl.useProgram(p.p);

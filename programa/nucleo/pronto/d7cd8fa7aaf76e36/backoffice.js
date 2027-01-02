@@ -36,6 +36,15 @@ export class Mundo2D {
         wasm.mundo2d_amortecer(this.__wbg_ptr, id, linear, angular);
     }
     /**
+     * Camadas 2D: «sou» são os bits das camadas deste corpo, «choco» os das camadas com que choca.
+     * @param {number} id
+     * @param {number} sou
+     * @param {number} choco
+     */
+    camadas(id, sou, choco) {
+        wasm.mundo2d_camadas(this.__wbg_ptr, id, sou, choco);
+    }
+    /**
      * @returns {number}
      */
     comprimento() {
@@ -309,6 +318,96 @@ export class Mundo2D {
         wasm.mundo2d_remover_junta(this.__wbg_ptr, id);
     }
     /**
+     * Todos os corpos 2D que se sobrepõem a uma forma (0 caixa, 1 bola/círculo, 2 cápsula).
+     * Devolve grupos de 6 floats: [id, distancia, px, py, nx, ny], ordenados por distância.
+     * @param {number} forma
+     * @param {number} px
+     * @param {number} py
+     * @param {number} angulo
+     * @param {number} a
+     * @param {number} b
+     * @param {Uint32Array | number[]} ignorar
+     * @param {number} apenas
+     * @param {number} atravessa
+     * @param {boolean} fixos
+     * @param {boolean} sensores
+     * @returns {Float32Array}
+     */
+    sobrepoem_forma(forma, px, py, angulo, a, b, ignorar, apenas, atravessa, fixos, sensores) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +forma;
+            const val3 = +px;
+            const val4 = +py;
+            const val5 = +angulo;
+            const val6 = +a;
+            const val7 = +b;
+            const val8 = +apenas;
+            const val9 = +atravessa;
+            const val10 = +fixos;
+            const val11 = +sensores;
+            const ptr0 = passArray32ToWasm0(ignorar, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.mundo2d_sobrepoem_forma(retptr, this.__wbg_ptr, val2, val3, val4, val5, val6, val7, ptr0, len0, val8, val9, val10, val11);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v12 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v12;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Varre uma forma 2D (0 caixa, 1 bola/círculo, 2 cápsula) ao longo de um segmento.
+     * Devolve grupos de 6 floats: [id, distancia, px, py, nx, ny] (1 impacto, ou vários se «todos»).
+     * @param {number} forma
+     * @param {number} ox
+     * @param {number} oy
+     * @param {number} angulo
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} max_dist
+     * @param {number} a
+     * @param {number} b
+     * @param {Uint32Array | number[]} ignorar
+     * @param {number} apenas
+     * @param {number} atravessa
+     * @param {boolean} fixos
+     * @param {boolean} sensores
+     * @param {boolean} todos
+     * @returns {Float32Array}
+     */
+    varrer_forma(forma, ox, oy, angulo, dx, dy, max_dist, a, b, ignorar, apenas, atravessa, fixos, sensores, todos) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +forma;
+            const val3 = +ox;
+            const val4 = +oy;
+            const val5 = +angulo;
+            const val6 = +dx;
+            const val7 = +dy;
+            const val8 = +max_dist;
+            const val9 = +a;
+            const val10 = +b;
+            const val11 = +apenas;
+            const val12 = +atravessa;
+            const val13 = +fixos;
+            const val14 = +sensores;
+            const val15 = +todos;
+            const ptr0 = passArray32ToWasm0(ignorar, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.mundo2d_varrer_forma(retptr, this.__wbg_ptr, val2, val3, val4, val5, val6, val7, val8, val9, val10, ptr0, len0, val11, val12, val13, val14, val15);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v16 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v16;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {number} id
      * @param {number} vx
      * @param {number} vy
@@ -573,11 +672,11 @@ export function memoria() {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg___wbindgen_memory_921a0422027da8da: function() {
+        __wbg___wbindgen_memory_e1dad68b6088a7dd: function() {
             const ret = wasm.memory;
             return ret;
         },
-        __wbg___wbindgen_throw_a69a1cfc42edeaa0: function(arg0, arg1) {
+        __wbg___wbindgen_throw_5fdf39e2e70b75b3: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
         __wbindgen_init_externref_table: function() {
@@ -676,6 +775,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

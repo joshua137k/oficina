@@ -7,7 +7,12 @@ import * as P from "./projetos.mjs";
 const MARCA_DO_GLB = 0x46546c67;
 const TIPO_JSON = 0x4e4f534a;
 const TIPO_BINARIO = 0x004e4942;
-const FIM_DO_NOME = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+const FIM_DO_NOME = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/ktx2": "ktx2",
+};
 
 // o motor dá este nome e esta cor às partes que não têm material nenhum
 const SEM_MATERIAL = "padrão";
@@ -60,6 +65,8 @@ function lerEndereco(projeto, modelo, endereco) {
 function terminacaoDe(dados) {
   if (dados.length > 8 && dados.readUInt32BE(0) === 0x89504e47) return FIM_DO_NOME["image/png"];
   if (dados.length > 3 && dados.readUInt16BE(0) === 0xffd8) return FIM_DO_NOME["image/jpeg"];
+  if (dados.length >= 12 && dados.readUInt32BE(0) === 0xab4b5458 && dados.readUInt32BE(4) === 0x203230bb)
+    return FIM_DO_NOME["image/ktx2"];
   const eWebp = dados.length > 12 && dados.toString("latin1", 8, 12) === "WEBP";
   return eWebp ? FIM_DO_NOME["image/webp"] : "";
 }
@@ -74,7 +81,12 @@ function terminacaoDe(dados) {
  */
 function lerTextura(projeto, modelo, { json, binario }, qual) {
   const textura = json.textures?.[qual];
-  const imagem = json.images?.[textura?.extensions?.EXT_texture_webp?.source ?? textura?.source];
+  const imagem =
+    json.images?.[
+      textura?.extensions?.KHR_texture_basisu?.source ??
+        textura?.extensions?.EXT_texture_webp?.source ??
+        textura?.source
+    ];
   if (!imagem) return null;
   if (imagem.uri) return lerEndereco(projeto, modelo, imagem.uri);
   const vista = json.bufferViews[imagem.bufferView];
@@ -146,13 +158,14 @@ const metalDe = ({ pbrMetallicRoughness: pbr }) => pbr?.metallicFactor ?? (pbr ?
  * O aspeto de um material do modelo, sem as imagens.
  * @param {object} material Como está escrito no modelo.
  */
-function aspetoSemImagens({ pbrMetallicRoughness: pbr = {}, alphaMode, alphaCutoff, doubleSided }) {
+function aspetoSemImagens({ pbrMetallicRoughness: pbr = {}, alphaMode, alphaCutoff, doubleSided, extensions }) {
   const cor = pbr.baseColorFactor ?? [1, 1, 1, 1];
   return {
     cor: corEscrita(cor),
     brilho: arredondar(Math.max(0, 1 - (pbr.roughnessFactor ?? 1))),
     alfa: alphaMode === "BLEND" ? arredondar(cor[3]) : 1,
     duplaFace: !!doubleSided,
+    semLuz: !!extensions?.KHR_materials_unlit,
     corte: alphaMode === "MASK" ? arredondar(alphaCutoff ?? 0.5) : 0,
   };
 }

@@ -972,6 +972,8 @@ const F = {
         linhas.push(`[ERRO] ${e.cena}${e.no ? " · " + e.no : ""}: ${e.mensagem}`);
       for (const av of r.avisos.slice(0, 30))
         linhas.push(`[AVISO] ${av.cena}${av.no ? " · " + av.no : ""}: ${av.mensagem}`);
+      for (const ot of (r.otimizacao ?? []).slice(0, 20))
+        linhas.push(`[OTIMIZAR] ${ot.cena}${ot.no ? " · " + ot.no : ""}: ${ot.mensagem}`);
       const aviso = P.avisoDoMotor(p);
       if (aviso)
         linhas.push(`[MOTOR] ${aviso} Joga-o, e depois usa oficina_motor com anotar: true.`);
@@ -1026,6 +1028,9 @@ const F = {
                 .slice(0, 8)
                 .map(um),
             );
+          if (d.dicas?.length) {
+            linhas.push("Sugestões de otimização medidas:", ...d.dicas.map((t) => `  [OTIMIZAR] ${t}`));
+          }
           linhas.push(consola(d.consola));
         }
         if (a.fugas > 0) {

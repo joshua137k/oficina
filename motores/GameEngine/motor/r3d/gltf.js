@@ -1,7 +1,15 @@
 // Leitor de glTF 2.0 (.glb e .gltf): malhas, materiais, texturas, hierarquia, ossos e animações.
-// Não lê: Draco, meshopt, KTX2 (dá erro com uma mensagem clara).
+// Suporta KHR_draco_mesh_compression, EXT_meshopt_compression, KHR_mesh_quantization, KHR_texture_basisu (KTX2),
+// EXT_texture_webp e KHR_materials_unlit (descodificadores carregados sob demanda).
 import { compor, decompor, identidade, multiplicar } from "../core/mat.js";
 import { lerFormas, nomesDasFormas } from "./formas.js";
+import {
+  carregarDraco,
+  descomprimirDraco,
+  descomprimirMeshopt,
+  eKtx2,
+  lerKtx2,
+} from "./descomprimir.js";
 
 const TIPOS = {
   5120: Int8Array,
@@ -38,10 +46,11 @@ export async function carregarGltf(url, { maxImagem = 0, pedir = (outro) => fetc
     dados,
     async (uri) => (await pedir(new URL(uri, base))).arrayBuffer(),
     maxImagem,
+    pedir,
   );
 }
 
-export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
+export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0, pedir = null) {
   let json;
   let binario = null;
   const v = new DataView(dados);
@@ -57,21 +66,26 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
     }
   } else json = JSON.parse(new TextDecoder().decode(dados));
   if (!json?.asset?.version?.startsWith("2")) throw new Error("não é um ficheiro glTF 2.0");
-  const maus = (json.extensionsRequired || []).filter((e) =>
-    /draco|meshopt|basisu|quantization/i.test(e),
-  );
-  if (maus.length)
-    throw new Error(
-      "glTF comprimido não é suportado: " + maus.join(", ") + ". Exporta sem compressão.",
-    );
 
   const lerUri = async (uri) =>
     uri.startsWith("data:") ? (await fetch(uri)).arrayBuffer() : lerFicheiro(uri);
   const buffers = await Promise.all(
-    (json.buffers || []).map((b) => (b.uri ? lerUri(b.uri) : binario)),
+    (json.buffers || []).map((b) =>
+      b.uri ? lerUri(b.uri) : b.extensions?.EXT_meshopt_compression?.fallback ? null : binario,
+    ),
   );
+  const meshoptVistas = await descomprimirMeshopt(json, buffers);
   const vista = (i) => {
     const bv = json.bufferViews[i];
+    const dec = meshoptVistas?.get(i);
+    if (dec) {
+      return {
+        buffer: dec.buffer,
+        inicio: dec.byteOffset,
+        tam: dec.byteLength,
+        passo: bv.byteStride || 0,
+      };
+    }
     return {
       buffer: buffers[bv.buffer],
       inicio: bv.byteOffset || 0,
@@ -134,6 +148,13 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
         const bv = vista(im.bufferView);
         bytes = bv.buffer.slice(bv.inicio, bv.inicio + bv.tam);
       }
+      const u8 =
+        bytes instanceof Uint8Array
+          ? bytes
+          : new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength);
+      if (im.mimeType === "image/ktx2" || /\.ktx2(\?|$)/i.test(im.uri || "") || eKtx2(u8)) {
+        return lerKtx2(u8, pedir);
+      }
       return lerImagem(
         new Blob([bytes], { type: im.mimeType || "image/png" }),
         { premultiplyAlpha: "none", colorSpaceConversion: "none" },
@@ -141,6 +162,17 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
       );
     }),
   );
+
+  const texImg = (ref) => {
+    if (!ref) return null;
+    const t = json.textures?.[ref.index];
+    if (!t) return null;
+    const src =
+      t.extensions?.KHR_texture_basisu?.source ??
+      t.extensions?.EXT_texture_webp?.source ??
+      t.source;
+    return src !== undefined ? (imagens[src] ?? null) : null;
+  };
 
   const materiais = (json.materials || []).map((m) => {
     const pbr = m.pbrMetallicRoughness || {};
@@ -154,16 +186,12 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
     return {
       nome: m.name || "",
       corLinear: pbr.baseColorFactor || [1, 1, 1, 1],
-      imagem: tex ? imagens[json.textures[tex.index].source] : null,
+      imagem: texImg(tex),
       // só usados com render.modelo(gltf, { mapas: true })
-      imagemNormais: m.normalTexture ? imagens[json.textures[m.normalTexture.index].source] : null,
+      imagemNormais: texImg(m.normalTexture),
       forcaNormais: m.normalTexture?.scale ?? 1,
-      imagemRugosidade: pbr.metallicRoughnessTexture
-        ? imagens[json.textures[pbr.metallicRoughnessTexture.index].source]
-        : null,
-      imagemOclusao: m.occlusionTexture
-        ? imagens[json.textures[m.occlusionTexture.index].source]
-        : null,
+      imagemRugosidade: texImg(pbr.metallicRoughnessTexture),
+      imagemOclusao: texImg(m.occlusionTexture),
       forcaOclusao: m.occlusionTexture?.strength ?? 1,
       brilho: Math.max(0, 1 - (pbr.roughnessFactor ?? 1)),
       forcaReflexo: reflexo?.specularFactor ?? 1,
@@ -178,12 +206,11 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
       metal: pbr.metallicFactor ?? (m.pbrMetallicRoughness ? 1 : 0),
       emissivoLinear: m.emissiveFactor || [0, 0, 0],
       // esta usa-se sempre: sem ela, o modelo acendia todo por igual
-      imagemEmissiva: m.emissiveTexture
-        ? imagens[json.textures[m.emissiveTexture.index].source]
-        : null,
+      imagemEmissiva: texImg(m.emissiveTexture),
       corte: m.alphaMode === "MASK" ? (m.alphaCutoff ?? 0.5) : 0,
       transparente: m.alphaMode === "BLEND",
       duplaFace: !!m.doubleSided,
+      semLuz: !!ext.KHR_materials_unlit,
     };
   });
   const padrao = {
@@ -196,37 +223,67 @@ export async function interpretarGltf(dados, lerFicheiro, maxImagem = 0) {
     corte: 0,
     transparente: false,
     duplaFace: false,
+    semLuz: false,
   };
+
+  const precisaDraco = (json.meshes || []).some((m) =>
+    (m.primitives || []).some((p) => p.extensions?.KHR_draco_mesh_compression),
+  );
+  const draco = precisaDraco ? await carregarDraco(pedir) : null;
 
   const malhas = (json.meshes || []).map((m) =>
     m.primitives
       .filter((p) => (p.mode ?? 4) === 4)
       .map((p) => {
-        const at = p.attributes;
-        const posicao = ler(at.POSITION);
-        const n = posicao.length / 3;
-        const indices =
-          p.indices !== undefined
-            ? Uint32Array.from(ler(p.indices))
-            : Uint32Array.from({ length: n }, (_, i) => i);
-        const geo = { posicao: Float32Array.from(posicao), indices };
-        geo.normal =
-          at.NORMAL !== undefined
-            ? Float32Array.from(ler(at.NORMAL))
-            : normais(geo.posicao, indices);
-        geo.uv =
-          at.TEXCOORD_0 !== undefined
-            ? Float32Array.from(ler(at.TEXCOORD_0))
-            : new Float32Array(n * 2);
-        if (at.COLOR_0 !== undefined) {
-          const c = ler(at.COLOR_0);
-          const k = c.length / n;
-          geo.cor = new Float32Array(n * 4).fill(1);
-          for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) geo.cor[i * 4 + j] = c[i * k + j];
-        }
-        if (at.JOINTS_0 !== undefined && at.WEIGHTS_0 !== undefined) {
-          geo.ossos = Uint16Array.from(ler(at.JOINTS_0));
-          geo.pesos = Float32Array.from(ler(at.WEIGHTS_0));
+        const at = p.attributes || {};
+        const dExt = p.extensions?.KHR_draco_mesh_compression;
+        let geo;
+        if (dExt) {
+          const bv = vista(dExt.bufferView);
+          const comprimido = new Uint8Array(bv.buffer, bv.inicio, bv.tam);
+          const dec = descomprimirDraco(draco, comprimido, dExt, at, json.accessors || []);
+          const posicao = dec.atributos.POSITION;
+          const n = posicao.length / 3;
+          const indices = dec.indices;
+          geo = { posicao, indices };
+          geo.normal = dec.atributos.NORMAL ?? normais(geo.posicao, indices);
+          geo.uv = dec.atributos.TEXCOORD_0 ?? new Float32Array(n * 2);
+          if (dec.atributos.COLOR_0) {
+            const c = dec.atributos.COLOR_0;
+            const k = c.length / n;
+            geo.cor = new Float32Array(n * 4).fill(1);
+            for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) geo.cor[i * 4 + j] = c[i * k + j];
+          }
+          if (dec.atributos.JOINTS_0 && dec.atributos.WEIGHTS_0) {
+            geo.ossos = dec.atributos.JOINTS_0;
+            geo.pesos = dec.atributos.WEIGHTS_0;
+          }
+        } else {
+          const posicao = ler(at.POSITION);
+          const n = posicao.length / 3;
+          const indices =
+            p.indices !== undefined
+              ? Uint32Array.from(ler(p.indices))
+              : Uint32Array.from({ length: n }, (_, i) => i);
+          geo = { posicao: Float32Array.from(posicao), indices };
+          geo.normal =
+            at.NORMAL !== undefined
+              ? Float32Array.from(ler(at.NORMAL))
+              : normais(geo.posicao, indices);
+          geo.uv =
+            at.TEXCOORD_0 !== undefined
+              ? Float32Array.from(ler(at.TEXCOORD_0))
+              : new Float32Array(n * 2);
+          if (at.COLOR_0 !== undefined) {
+            const c = ler(at.COLOR_0);
+            const k = c.length / n;
+            geo.cor = new Float32Array(n * 4).fill(1);
+            for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) geo.cor[i * 4 + j] = c[i * k + j];
+          }
+          if (at.JOINTS_0 !== undefined && at.WEIGHTS_0 !== undefined) {
+            geo.ossos = Uint16Array.from(ler(at.JOINTS_0));
+            geo.pesos = Float32Array.from(ler(at.WEIGHTS_0));
+          }
         }
         if (p.targets?.length) geo.formas = lerFormas(p.targets, geo, ler, normais);
         return { geo, material: p.material !== undefined ? materiais[p.material] : padrao };

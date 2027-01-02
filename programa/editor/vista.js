@@ -2807,6 +2807,7 @@ Object.assign(vista, {
 });
 function refazerDispersoes(n) {
   if (n instanceof C.Dispersao) n._espalhar();
+  else if (typeof n._refazerEspalhamento === "function") n._refazerEspalhamento();
   n.filhos.forEach(refazerDispersoes);
 }
 

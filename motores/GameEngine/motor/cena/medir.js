@@ -156,7 +156,7 @@ export class Medidor {
       nos++;
       const m = this._nos.get(n);
       const eu = { triangulos: 0, objetos: 0, chamadas: 0 };
-      if (n instanceof No3D || n.jogo)
+      if (n instanceof No3D || n.jogo) {
         for (const o of objetosDoNo(n)) {
           if (!o.vivo || !o.visivel) continue;
           const lote = o._camara
@@ -171,6 +171,16 @@ export class Medidor {
           eu.triangulos += (lote.malha?.n ?? 0) / 3;
           eu.chamadas += 1 / lote.n;
         }
+        const camadasGpu = n._camadas ?? (n._camada ? [n._camada] : null);
+        if (camadasGpu) {
+          for (const camada of camadasGpu) {
+            if (!camada || camada.morto || !camada.visivel) continue;
+            eu.objetos += camada.ultimasInstancias ?? 0;
+            eu.triangulos += camada.ultimosTriangulos ?? 0;
+            eu.chamadas += camada.ultimasChamadas ?? 0;
+          }
+        }
+      }
       const t = { ...eu };
       for (const f of n.filhos) {
         const s = ver(f);
@@ -223,9 +233,34 @@ export class Medidor {
       lotes: rt.lotes ?? 0,
       acabamento: rt.acabamento ?? 0,
     };
+    const memoriaGpu = r?.memoriaGpu?.() ?? 0;
+    const dicas = [];
+    const triImg = r?.estatisticas?.trianguloImagem ?? 0;
+    const triSombra = r?.estatisticas?.trianguloSombra ?? 0;
+    const instTotal = r?.estatisticas?.instancias ?? 0;
+    if (triSombra > 150000 && triSombra > triImg * 1.25) {
+      dicas.push(
+        "As sombras desenham mais triângulos do que a imagem: desliga sombra na Relva e objetos pequenos, ou ativa lodSombra.",
+      );
+    }
+    if (chamTotal > 80 && instTotal / Math.max(1, chamTotal) < 2.5) {
+      dicas.push(
+        `Pouco aproveitamento de instâncias (${chamTotal} chamadas para ${instTotal} cópias): usa MultiMalha, Dispersao ou liga juntarNoJogo nos elementos parados.`,
+      );
+    }
+    if (memoriaGpu > 256 * 1024 * 1024) {
+      dicas.push(
+        `Memória GPU elevada (${(memoriaGpu / 1048576).toFixed(0)} MB): usa texturas .ktx2 ou reduz resoluções acima de 2048 px para Web e telemóvel.`,
+      );
+    }
+    if (partes.acabamento > 6) {
+      dicas.push(
+        `Acabamento HDR pesado (${partes.acabamento.toFixed(1)} ms): usa qualidade «auto» no Ambiente para adaptar entre PC e telemóvel.`,
+      );
+    }
     const saida = {
       ...r?.estatisticas,
-      memoriaGpu: r?.memoriaGpu?.() ?? 0,
+      memoriaGpu,
       memoriaJs: performance.memory?.usedJSHeapSize ?? null,
       fps: e.fps,
       msCpu: e.msCpu + falta * (this._msPassos / p + fisicaPorPasso),
@@ -238,6 +273,7 @@ export class Medidor {
       quadros: this._quadros,
       nos,
       avisos,
+      dicas,
       porMaterial: r?.resumoMateriais?.(10) ?? [],
       porNo: [...fica].sort((a, b) => b.triangulos - a.triangulos || b.ms - a.ms).slice(0, quantos),
     };

@@ -4,6 +4,7 @@
 //   texturas > programas > malhas > qualidade > visao > cena > sombras > valores > telas > Desenho3D (aqui: o fotograma)
 import { DesenhoTelas } from "./desenho-telas.js";
 import { MultiDesenho } from "./multi-desenho.js";
+import { MultiMalhaGpu } from "./multimalha.js";
 import { contarMemoria } from "../gl/memoria.js";
 import { contarPlaca, textura, programaEfeito, uniforme } from "../gl/gl.js";
 import { FLOATS_UBO, VARIANTE, NIVEIS, UNIDADE_SOL_LONGE } from "./desenho-partilhado.js";
@@ -106,6 +107,7 @@ export class Desenho3D extends DesenhoTelas {
       malhas: 0,
       buffers: 0,
       programas: 0,
+      compilacoes: 0,
       msGpu: null,
       memoriaGpu: 0,
       tempos: {
@@ -157,6 +159,7 @@ export class Desenho3D extends DesenhoTelas {
 
     this._lotes = new Map();
     this._ordem = [];
+    this._multiMalhas = new Set();
     this._grupoVisual = ""; // o do que se está a criar agora: ver comGrupoVisual()
     this._seguem = new Set();
     this._lods = new Set();
@@ -283,6 +286,11 @@ export class Desenho3D extends DesenhoTelas {
     /** render.malha.caixa(l, a, c) | esfera(raio) | capsula(raio, altura) | cilindro(raio, altura) | plano(l, c) */
     this.malha = malhas;
     this._padrao = this.material();
+  }
+
+  /** Cria um conjunto instanciado em GPU sem objetos JS por instância (MultiMalha / Relva). */
+  multiMalha(geo, material = null, opcoes = {}) {
+    return new MultiMalhaGpu(this, geo, material, opcoes);
   }
 
   /** O campo que reage a quem passa: ar, água e marcas no chão (ver campo.js). Só gasta quando alguém o usa. */
@@ -483,6 +491,11 @@ export class Desenho3D extends DesenhoTelas {
       l.enviar();
       e.instancias += l.n;
     }
+    for (const mm of this._multiMalhas) {
+      if (!mm.visivel) continue;
+      mm.enviar();
+      e.instancias += mm.n;
+    }
     if (this.usarMultiDraw) this._multi.atualizar(ativos);
     this._gastos?.clear();
 
@@ -650,6 +663,7 @@ export class Desenho3D extends DesenhoTelas {
         }
       }
       const contAtivo =
+        nivel.sombraContacto !== false &&
         !this.camara.ortografica &&
         (this.cinema.sombraContacto ?? 0) > 0 &&
         this.sol &&

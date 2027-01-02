@@ -1734,7 +1734,7 @@ async function porNo(dados, ponto = null, paiId = null) {
     pai === d.raiz &&
     v &&
     i.T?.espaco &&
-    !["Ambiente", "Terreno", "Agua", "Dispersao"].includes(i.tipo)
+    !["Ambiente", "Terreno", "Agua", "Dispersao", "MultiMalha", "Relva"].includes(i.tipo)
   ) {
     const c = await v.centro();
     if (doc() !== d || !d.no(pai._id)) return;

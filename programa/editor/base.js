@@ -246,6 +246,8 @@ export const ICONE_DE_TIPO = {
   Cabelo: "cabelo",
   Terreno: "terreno",
   Dispersao: "dispersao",
+  MultiMalha: "dispersao",
+  Relva: "dispersao",
   Agua: "agua",
   Liquido: "agua",
   Particulas: "particulas",

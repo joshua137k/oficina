@@ -177,7 +177,11 @@ export class ArvoreDeCenas extends Arvore {
       this._limpar();
       this._acabar();
     }
-    return pronto;
+    const montada = await pronto;
+    if (this._aCorrer && this.jogo?.render?.pronto) {
+      await this.jogo.render.pronto(null, (m) => m.visivel !== false);
+    }
+    return montada;
   }
   /** Tira da memória o que já ninguém usa. @returns {{ ficheiros: number, cenas: number, guioes: number }} */
   largarSemUso() {

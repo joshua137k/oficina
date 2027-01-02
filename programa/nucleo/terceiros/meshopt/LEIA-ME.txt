@@ -1,0 +1,4 @@
+meshopt_encoder.mjs
+Origem: meshoptimizer (Arseny Kapoulkine)
+Licença: MIT
+Usado pela Oficina para comprimir modelos .glb com EXT_meshopt_compression na exportação.

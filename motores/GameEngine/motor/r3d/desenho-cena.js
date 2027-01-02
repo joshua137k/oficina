@@ -360,6 +360,7 @@ export class DesenhoCena extends DesenhoVisao {
   limpar() {
     this._multi.apagarGrupos();
     this._adiados.clear();
+    for (const mm of [...this._multiMalhas]) mm.remover();
     for (const l of this._ordem) {
       for (const o of l.objetos) {
         o._i = -1;

@@ -39,7 +39,7 @@ export function lerShader(texto) {
   return funcoes;
 }
 
-const IMAGEM = "png,jpg,jpeg,webp";
+const IMAGEM = "png,jpg,jpeg,webp,ktx2";
 
 export const PROPS_MATERIAL = {
   cor: P.cor("#c9ced6", { grupo: "Material" }),
@@ -83,6 +83,11 @@ export const PROPS_MATERIAL = {
   }),
   alfa: P.numero(1, { grupo: "Material", min: 0, max: 1, passo: 0.01, rotulo: "Opacidade" }),
   duplaFace: P.sim(false, { grupo: "Material", rotulo: "Duas faces" }),
+  semLuz: P.sim(false, {
+    grupo: "Material",
+    rotulo: "Sem luz (unlit)",
+    dica: "Mostra a cor e a textura puras, sem sombras nem luzes da cena (ideal para arte pintada à mão ou anime).",
+  }),
   corte: P.numero(0, {
     grupo: "Material",
     min: 0,
@@ -194,6 +199,7 @@ function opcoesDoMaterial(render, recursos, props) {
     transparente: props.alfa < 1 || !!props.colado,
     colado: !!props.colado,
     duplaFace: props.duplaFace,
+    semLuz: !!props.semLuz,
     ruido: props.ruido,
     escalaRuido: props.escalaRuido,
     translucido: props.translucido,
@@ -252,6 +258,7 @@ export function materialDe(render, recursos, props, comCor = false) {
     props.brilho,
     props.alfa < 1,
     props.duplaFace,
+    !!props.semLuz,
     props.shader,
     props.rugosidade,
     props.ruido,

@@ -84,6 +84,21 @@ export function contarMemoria(gl) {
     if (nivel === 0 && Number.isFinite(l) && Number.isFinite(a) && porAlvo.has(alvo))
       por(alvo, l * a * bytes(f));
   });
+  depois("compressedTexImage2D", (alvo, nivel, f, l, a, borda, dados) => {
+    if (!porAlvo.has(alvo)) return;
+    const tam = dados?.byteLength ?? 0;
+    if (!tam) return;
+    const o = gl.getParameter(porAlvo.get(alvo));
+    if (!o) return;
+    let c = tem.get(o);
+    if (!c) {
+      tem.set(o, (c = { b: 0 }));
+      perdidos.register(o, c);
+    }
+    const novo = nivel === 0 ? tam : c.b + tam;
+    total += novo - c.b;
+    c.b = novo;
+  });
   depois("renderbufferStorage", (alvo, f, l, a) => por(alvo, l * a * bytes(f)));
   depois("renderbufferStorageMultisample", (alvo, n, f, l, a) =>
     por(alvo, l * a * bytes(f) * Math.max(1, n)),

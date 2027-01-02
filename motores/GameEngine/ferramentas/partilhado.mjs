@@ -37,7 +37,7 @@ export const CASA = process.env.OFICINA_CASA || join(homedir(), ".oficina");
 
 export const NOTA = "motor.json";
 /** Módulos grandes que só vão para as apps que os usam. */
-export const OPCIONAIS = ["audio3d", "vida"];
+export const OPCIONAIS = ["audio3d", "vida", "descodificadores"];
 /** Os ficheiros de backoffice/src que são do motor. O jogo.rs, e outros que lá estejam, são do projeto. */
 export const RUST_DO_MOTOR = ["lib.rs", "fisica2d.rs", "fisica3d.rs", "fisicareal.rs", "varredura.rs", "voxel.rs"];
 
@@ -204,17 +204,47 @@ export function ficheiroDoMotor(caminho) {
 }
 
 /**
- * Os módulos grandes que este projeto usa: os que ele anotou e os que o código dele nomeia.
+ * Verifica pelo cabeçalho JSON se um .glb ou .gltf usa Draco, meshopt ou KTX2/BasisU.
+ * @param {string} ficheiro
+ * @returns {boolean}
+ */
+function gltfUsaDescodificadores(ficheiro) {
+  try {
+    const dados = readFileSync(ficheiro);
+    let texto = "";
+    if (dados.length >= 20 && dados.readUInt32LE(0) === 0x46546c67) {
+      const tam = Math.min(dados.readUInt32LE(12), dados.length - 20);
+      texto = dados.subarray(20, 20 + tam).toString("utf8");
+    } else if (dados.length < 4e6) {
+      texto = dados.toString("utf8");
+    }
+    return /KHR_draco_mesh_compression|EXT_meshopt_compression|KHR_texture_basisu|image\/ktx2/i.test(texto);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Os módulos grandes que este projeto usa: os que ele anotou e os que o código ou modelos dele pedem.
  * @param {string} pasta
  */
 export function modulosUsados(pasta) {
   const usados = new Set(lerNota(pasta).modulos);
   const lidos = ficheirosDe(pasta, (nome, caminho) => !NAO_VAI.has(nome) && caminho !== "motor");
   for (const caminho of lidos) {
-    if (![".js", ".mjs", ".html", ".json"].includes(extname(caminho))) continue;
+    const ext = extname(caminho).toLowerCase();
     const ficheiro = join(pasta, caminho);
+    if (ext === ".ktx2") {
+      usados.add("descodificadores");
+      continue;
+    }
+    if ((ext === ".glb" || ext === ".gltf") && !usados.has("descodificadores")) {
+      if (gltfUsaDescodificadores(ficheiro)) usados.add("descodificadores");
+      continue;
+    }
+    if (![".js", ".mjs", ".html", ".json"].includes(ext)) continue;
     if (statSync(ficheiro).size > 4e6) continue;
-    for (const [, nome] of readFileSync(ficheiro, "utf8").matchAll(/motor\/(audio3d|vida)\b/g))
+    for (const [, nome] of readFileSync(ficheiro, "utf8").matchAll(/motor\/(audio3d|vida|descodificadores)\b/g))
       usados.add(nome);
   }
   return OPCIONAIS.filter((nome) => usados.has(nome));

@@ -1,5 +1,6 @@
 // Pequenos auxiliares de WebGL2.
 import { separarNomes } from "./nomes.js";
+import { transcodificarKtx2 } from "../r3d/descomprimir.js";
 
 /**
  * Com `adiar`, só pede a compilação (a placa trabalha em paralelo) e devolve `acabar()`, que espera e mostra os erros.
@@ -145,6 +146,48 @@ export function textura(
 ) {
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
+  const f = filtro === "nearest" ? gl.NEAREST : gl.LINEAR;
+  const w = repetir ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+  if (fonte?.ktx2) {
+    const linear = formato === gl.RGBA8;
+    const dec = transcodificarKtx2(fonte, gl, linear);
+    const temMips = dec.niveis.length > 1;
+    if (dec.comprimida) {
+      for (let i = 0; i < dec.niveis.length; i++) {
+        const m = dec.niveis[i];
+        gl.compressedTexImage2D(gl.TEXTURE_2D, i, dec.formatoInterno, m.largura, m.altura, 0, m.dados);
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, dec.niveis.length - 1);
+    } else {
+      const gerarMips = !temMips && mipmaps;
+      const totalNiveis = temMips
+        ? dec.niveis.length
+        : gerarMips
+          ? Math.floor(Math.log2(Math.max(dec.largura, dec.altura))) + 1
+          : 1;
+      gl.texStorage2D(gl.TEXTURE_2D, totalNiveis, dec.formatoInterno, dec.largura, dec.altura);
+      for (let i = 0; i < dec.niveis.length; i++) {
+        const m = dec.niveis[i];
+        gl.texSubImage2D(gl.TEXTURE_2D, i, 0, 0, m.largura, m.altura, gl.RGBA, gl.UNSIGNED_BYTE, m.dados);
+      }
+      if (gerarMips) gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    const usaMips = temMips || (!dec.comprimida && mipmaps);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, usaMips ? gl.LINEAR_MIPMAP_LINEAR : f);
+    if (anisotropia > 1 && usaMips) {
+      const ext = gl.getExtension("EXT_texture_filter_anisotropic");
+      if (ext)
+        gl.texParameterf(
+          gl.TEXTURE_2D,
+          ext.TEXTURE_MAX_ANISOTROPY_EXT,
+          Math.min(anisotropia, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)),
+        );
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
+    return { t, largura: dec.largura, altura: dec.altura, comprimida: dec.comprimida };
+  }
   const interno = formato ?? gl.RGBA8;
   if (fonte) {
     largura = fonte.width;
@@ -157,7 +200,6 @@ export function textura(
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, largura, altura, gl.RGBA, gl.UNSIGNED_BYTE, dados);
     if (mipmaps) gl.generateMipmap(gl.TEXTURE_2D);
   }
-  const f = filtro === "nearest" ? gl.NEAREST : gl.LINEAR;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : f);
   if (anisotropia > 1 && mipmaps) {
@@ -169,7 +211,6 @@ export function textura(
         Math.min(anisotropia, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)),
       );
   }
-  const w = repetir ? gl.REPEAT : gl.CLAMP_TO_EDGE;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
   return { t, largura, altura };

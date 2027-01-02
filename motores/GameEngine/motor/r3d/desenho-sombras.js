@@ -227,6 +227,12 @@ export class DesenhoSombras extends DesenhoCena {
         this._uniformsMaterial(p, m);
         this._desenharLote(l, v.vao, v.n);
       }
+      if (this._multiMalhas.size) {
+        for (const mm of this._multiMalhas) {
+          if (!mm.visivel || !mm.sombra || !mm.n || mm.material.transparente) continue;
+          mm.desenhar(planos, null, true, vp);
+        }
+      }
     }
     gl.disable(gl.SCISSOR_TEST);
   }
@@ -275,6 +281,21 @@ export class DesenhoSombras extends DesenhoCena {
     if (this._cabelos?.tem) {
       contaMovel = (contaMovel * 31 + this._cabelos.versao) % 9007199254;
       temMoveis = true;
+    }
+    for (const mm of this._multiMalhas) {
+      if (!mm.visivel || !mm.sombra || !mm.n || mm.material.transparente) continue;
+      const movel = !!(mm.material.vertice || mm.versao !== mm._sombraVersao);
+      const h = (mm.versao * 7 + mm.malha.id * 131 + mm.material.id * 17 + mm.n) % 9007199254;
+      if (movel) {
+        contaMovel = (contaMovel * 31 + h) % 9007199254;
+        temMoveis = true;
+        if (mm.material.vertice) viva = true;
+      } else {
+        contaFixa = (contaFixa * 31 + h) % 9007199254;
+        temFixos = true;
+      }
+      mm._sombraMovel = movel;
+      mm._sombraVersao = mm.versao;
     }
     let mesmoVp = a.mapa === this._mapaSol;
     for (let i = 0; mesmoVp && i < 16; i++) mesmoVp = a.vp[i] === this._vpSol[i];
@@ -403,6 +424,14 @@ export class DesenhoSombras extends DesenhoCena {
       }
       this._uniformsMaterial(p, m);
       this._desenharLote(l, v.vao, v.n);
+    }
+    if (this._multiMalhas.size) {
+      for (const mm of this._multiMalhas) {
+        if (!mm.visivel || !mm.sombra || !mm.n || mm.material.transparente) continue;
+        if (filtro === "fixos" && mm._sombraMovel) continue;
+        if (filtro === "moveis" && !mm._sombraMovel) continue;
+        mm.desenhar(planos, null, true, vp);
+      }
     }
     if (!longe && filtro !== "fixos") this._cabelos?.sombra(mapa.tam, vp, planos);
     if (slot >= 0) gl.disable(gl.SCISSOR_TEST);

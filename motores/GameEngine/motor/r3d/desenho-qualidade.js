@@ -138,7 +138,7 @@ export class DesenhoQualidade extends DesenhoMalhas {
       o.foco = Math.min(2048, Math.max(512, a.sombras / 2));
       if (a.sombras >= 2048) o.amostras = Math.max(o.amostras, 12);
     }
-    for (const k of ["oclusao", "halo", "reflexos", "raios", "espelho"])
+    for (const k of ["oclusao", "sombraContacto", "halo", "reflexos", "raios", "espelho"])
       if (a[k] !== undefined) o[k] = !!a[k];
     for (const k of ["detalhe", "minPixeis", "ervaDistancia", "ervaDensidade", "alcanceSombra", "areaSombra"])
       if (Number.isFinite(a[k])) o[k] = a[k];

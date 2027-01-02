@@ -384,7 +384,7 @@ render.sol = { direcao: [-0.4, -1, -0.3], cor: "#fff2dd", intensidade: 0.9, somb
 
 const cubo = render.malha.caixa(1, 1, 1);   // esfera(r) capsula(r, a) cilindro(r, a) plano(l, c, divisoes)
 const madeira = render.material({ cor: "#c98a4b", textura: imagem, repetir: [2, 2], brilho: 0.2,
-  emissivo: 0, transparente: false, corte: 0, duplaFace: false });
+  emissivo: 0, semLuz: false, transparente: false, ordem: 0, corte: 0, duplaFace: false });
 const obj = render.criar(cubo, madeira, { pos, rot: [x, y, z], escala: 1, cor, emissivo: 0, sombra: true });
 obj.pos(x, y, z); obj.rodar(x, y, z); obj.escala(2); obj.cor("#f00"); obj.visivel = false; obj.remover();
 obj.seguir(corpo);                              // a física move o objeto
@@ -514,6 +514,9 @@ o.nivel;                                             // 0, 1, 2 ou -1 (longe de 
 | `Dispersao` | `imagemDesde` | A partir destes metros, cada cópia é uma imagem dela com 2 triângulos, tirada de 60 lados e com a mesma luz e sombra. Bom começo: 40 m. 0 está desligado. |
 | `Dispersao` | `trocaSuave` | Segundos da passagem, também para o `verAte`. 0,5 não se nota. |
 | `Modelo` | `ficheiroLonge`, `longeDesde`, `trocaSuave` | Outro `.glb`, mais simples e **com os mesmos ossos**, a partir desses metros. Segue a animação do de perto. |
+| `MultiMalha` | `tamanhoBloco`, `verAte`, `densidadeLonge` | Instâncias em GPU por blocos espaciais (como o `MultiMesh` da Godot), sem objetos JS por cópia, com frustum culling e redução de densidade à distância. |
+| `Relva` | `quantas`, `estilo`, `verAte`, `tamanhoBloco`, `dobrar` | Campo de relva GPU por blocos (lâminas leves, vento em ondas, reação ao jogador, luz solar nas pontas e redução automática de densidade em telemóvel). |
+| `Ambiente` | `estilo`, `ceu: "fisico"`, `tom: "agx"`, `sombraContacto` | Presets visuais de 1 clique (`cinematico`, `dia_sol`, `por_do_sol`, `nevoeiro`, `noite_neon`, `estilizado`, `ghibli`), céu físico Rayleigh/Mie, GTAO e Bloom de 13 amostras com média de Karis. |
 
 - As imagens não mostram o vento, o `vertice` ou o `superficie` de um material próprio, nem a luz própria. As pedras prontas não as usam.
 - O modelo simples faz-se no Blender com o modificador «Decimate» em primeiro lugar, antes do esqueleto. Se faltar um osso, o motor diz qual. As formas da cara não passam para ele.
@@ -618,9 +621,9 @@ Prova: `node testes/testar-placa.mjs`, na pasta da Oficina, muda o tamanho da ja
 Limites do 3D:
 - 8 luzes pontuais e focos de cada vez (o motor escolhe as mais próximas). Mais o sol.
 - Sombra: o sol e 2 focos. As luzes pontuais não fazem sombra.
-- Os transparentes não são ordenados por distância.
+- Os transparentes ordenam-se de trás para a frente por `ordem` e distância (incluindo instâncias intercaladas do mesmo lote).
 - Fora do ecrã ou atrás de uma parede não são cortados: os modelos com ossos, os materiais com `vertice` sem `desloca`, e os grupos pequenos de cópias em movimento (menos de 3000 triângulos ao todo).
-- glTF: sem Draco, KTX2 nem meshopt.
+- glTF: suporta `KHR_materials_unlit` (`semLuz`), `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_mesh_quantization`, `KHR_texture_basisu` (`.ktx2`) e `EXT_texture_webp`, com descodificadores carregados sob demanda.
 
 ## 8. Shaders (GLSL ES 3.00)
 
@@ -1268,7 +1271,7 @@ Os botões de toque aceitam os mesmos ícones:
 ## 18. O que o motor não tem
 
 Desenho em WebGPU (só as contas: `jogo.calculo()`), threads, PBR completo, raytracing verdadeiro dentro do jogo (o nível `raytrace` usa reflexos de ecrã e luz assada; ver a secção 21),
-leitura direta de FBX/OBJ (converte com `blender_converter`), glTF comprimido (Draco, meshopt, KTX2: exporta sem compressão), iOS.
+leitura direta de FBX/OBJ (converte com `blender_converter`), iOS.
 A navegação 3D é em casas (`criarNavegacao`, nó `Navegacao`), não em malha. Uma `Multidao` salta, mas não sobe escadas (os `Inimigo` e quem usa `irAte()` sobem). O servidor com autoridade não tem contas nem salas persistentes.
 No Android as barras de sistema escondem-se com `"fullscreen": true` no `app.json` (os jogos novos já o têm).
 
@@ -1305,7 +1308,7 @@ No jogo (secção 7): `await recursos.carregar({ robo: "recursos/robo.glb" }); c
 
 - Materiais: cor, brilho, emissão, transparência e uma textura de cor (PNG ou JPEG). Mapas de normais, de rugosidade e de metal: só com `render.modelo(gltf, { mapas: true })` (secção 7). O mapa de luz própria e as «shape keys» vêm sempre.
 - Esqueleto com pele (até 4 ossos por vértice) e animações com o nome do clip. As «shape keys» também (secção 7, «Caras e formas de um modelo»).
-- **Sem compressão** (Draco, meshopt, KTX2). O exportador já a desliga.
+- **Compressão suportada:** Draco (`KHR_draco_mesh_compression`), meshopt (`EXT_meshopt_compression`), quantização (`KHR_mesh_quantization`) e texturas KTX2/BasisU (`KHR_texture_basisu`) e WebP (`EXT_texture_webp`). Na exportação HTML, os `.glb` são comprimidos automaticamente com `EXT_meshopt_compression`.
 - Peso: até cerca de 20 mil triângulos por malha e 64 ossos para telemóveis; texturas até 2048 px. O relatório avisa quando passas.
 - Escala: 1 unidade = 1 metro. Aplica a escala (sem valores negativos). Dá um nome claro a cada material e a cada animação.
 - Faz o modelo olhar para **-Y** no Blender (é a frente na pré-visualização «frente»): no motor passa a olhar para +Z, como o motor espera.
@@ -1584,7 +1587,7 @@ Limites:
 - Sprites com a mesma imagem, o mesmo aspeto e o mesmo quadro saem numa só chamada. Cada quadro diferente à vista é mais uma.
 - Com o ecrã dividido, `camara` e `emPe` viram-se para a primeira câmara.
 - A sombra é a do retângulo como está: um sprite virado à câmara pode ficar de lado para o sol.
-- `alfa` menor que 1, ou `corte` a 0, mistura com o fundo: não faz sombra, e dois transparentes podem trocar de ordem.
+- `alfa` menor que 1, ou `corte` a 0, mistura com o fundo: não faz sombra, e ordena-se pela distância à câmara (usa `ordem` para desempatar).
 - Numa folha vista de longe, um quadro pode apanhar um pouco de cor do vizinho. Deixa margem vazia em cada quadro.
 - Depois de um salto brusco da câmara, um sprite que estava muito fora de vista pode acertar um fotograma atrasado.
 - Não serve para interface: para isso usa o nó `Imagem`.

@@ -24,7 +24,11 @@ import {
 import { APPBUILDER } from "./caminhos.mjs";
 import { prepararDestino } from "./exportar.mjs";
 import { Erro } from "./projetos.mjs";
-import { auditarRecursosExportados, otimizarTexturasExportadas } from "./otimizar-export.mjs";
+import {
+  auditarRecursosExportados,
+  otimizarModelosExportados,
+  otimizarTexturasExportadas,
+} from "./otimizar-export.mjs";
 import { podeSair } from "./rede.mjs";
 import { modulo } from "./rust.mjs";
 import { escreverZip } from "./zip.mjs";
@@ -286,7 +290,12 @@ function avisosDe(app, ficam) {
  * @param {{ comZip?: boolean }} [opcoes]
  * @returns {Promise<Exportado>}
  */
-export async function exportarHtml(pasta, destino, registo, { comZip = true, otimizarImagens = true } = {}) {
+export async function exportarHtml(
+  pasta,
+  destino,
+  registo,
+  { comZip = true, otimizarImagens = true, otimizarModelos = true } = {},
+) {
   pasta = resolve(pasta);
   if (!existsSync(join(pasta, "app.json"))) throw new Erro("não há app.json em " + pasta);
   if (!existsSync(join(pasta, "index.html"))) throw new Erro("não há index.html em " + pasta);
@@ -305,7 +314,17 @@ export async function exportarHtml(pasta, destino, registo, { comZip = true, oti
   }
   const notasOtim = [...auditarRecursosExportados(para, vao).avisos];
   if (otimizarImagens) notasOtim.push(...otimizarTexturasExportadas(para, vao, registo).avisos);
-  if (usaMotorDaOficina(pasta)) copiarMotor(para, modulosUsados(pasta));
+  let comprimiuModelos = false;
+  if (otimizarModelos) {
+    const res = await otimizarModelosExportados(para, vao, registo);
+    notasOtim.push(...res.avisos);
+    comprimiuModelos = res.convertidos > 0;
+  }
+  if (usaMotorDaOficina(pasta)) {
+    const modulos = modulosUsados(pasta);
+    if (comprimiuModelos && !modulos.includes("descodificadores")) modulos.push("descodificadores");
+    copiarMotor(para, modulos);
+  }
   mkdirSync(join(para, "ab-runtime"), { recursive: true });
   for (const { nome, lugar } of compilados)
     cpSync(lugar, join(para, "ab-runtime", nome), { recursive: true });

@@ -153,10 +153,11 @@ export class DesenhoTexturas {
     if (t.t === null) {
       if (!t.imagem?.width) return this.branco.t;
       const n = textura(this.gl, t.imagem, t.opcoes);
-      if (t.opcoes.corte) manterRecorte(this.gl, n, t.opcoes.corte);
+      if (t.opcoes.corte && !n.comprimida) manterRecorte(this.gl, n, t.opcoes.corte);
       t.t = n.t;
       t.largura = n.largura;
       t.altura = n.altura;
+      t.comprimida = !!n.comprimida;
     }
     t.usada = true;
     return t.t;
@@ -260,8 +261,10 @@ export class DesenhoTexturas {
     let t = porCorte.get(qual);
     if (!t) {
       porCorte.set(qual, (t = this.textura(imagem, { anisotropia })));
-      t.opcoes.corte = corte;
-      manterRecorte(this.gl, t, corte);
+      if (!t.comprimida) {
+        t.opcoes.corte = corte;
+        manterRecorte(this.gl, t, corte);
+      }
     }
     return t;
   }
@@ -273,7 +276,7 @@ export class DesenhoTexturas {
    */
   _mapaDosFios(t) {
     if (!this._fios.has(t)) {
-      if (!t.imagem?.width) return null;
+      if (!t.imagem?.width || t.comprimida) return null;
       this._naPlaca(t);
       this._fios.set(t, this.textura(mapaDosFios(this.gl, t), { dados: true }));
     }

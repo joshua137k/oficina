@@ -6,11 +6,12 @@ import { fsProprio, fsMotor, vsProprio, vsMotor, vsSombra, fsSombra } from "./sh
 import { separarNomes } from "../gl/nomes.js";
 import { programa } from "../gl/gl.js";
 import { definicoesDePessoa, variantePara, varianteDasPessoas } from "./pessoas.js";
+import { Pos } from "./pos.js";
 
 /**
  * Quantos programas sem uso ficam na placa. Um lugar onde se volta pede os mesmos: guardados, não se compilam outra vez.
  */
-const PROGRAMAS_DE_RESERVA = 256;
+const PROGRAMAS_DE_RESERVA = 512;
 
 /** O que o Desenho3D sabe de materiais e de shaders. */
 export class DesenhoProgramas extends DesenhoTexturas {
@@ -43,6 +44,8 @@ export class DesenhoProgramas extends DesenhoTexturas {
     transparente = false,
     corte = 0,
     duplaFace = false,
+    semLuz = false,
+    ordem = 0,
     ruido = 0,
     escalaRuido = 1,
     translucido = 0,
@@ -99,20 +102,22 @@ export class DesenhoProgramas extends DesenhoTexturas {
         postos.add(n);
       }
     };
-    if (normais) {
+    const semIluminacao = !!semLuz;
+    if (normais && !semIluminacao) {
       por("uNormais", mapa(normais));
       por("uForcaNormais", forcaNormais);
     }
     if (rugosidade === "azul" && !normais)
       throw new Error('rugosidade: "azul" precisa de um mapa em «normais»');
-    const comMapaDeRugosidade = !!rugosidade && rugosidade !== "azul";
+    const comMapaDeRugosidade = !semIluminacao && !!rugosidade && rugosidade !== "azul";
     if (comMapaDeRugosidade) por("uRugosidade", mapa(rugosidade));
-    if (mapaMetal === "rugosidade" && !comMapaDeRugosidade)
+    if (mapaMetal === "rugosidade" && !comMapaDeRugosidade && !semIluminacao)
       throw new Error('mapaMetal: "rugosidade" precisa de um mapa em «rugosidade»');
     const defines = [];
-    if (normais) defines.push("NORMAIS");
+    if (semIluminacao) defines.push("SEM_LUZ");
+    if (normais && !semIluminacao) defines.push("NORMAIS");
     // o código do material pode escrever em s.metal
-    if (metal > 0 || /\.\s*metal\b/.test(codigo)) {
+    if (!semIluminacao && (metal > 0 || /\.\s*metal\b/.test(codigo))) {
       defines.push("METAL");
       por("uMetal", metal);
       if (mapaMetal === "rugosidade") defines.push("METAL_NO_AZUL");
@@ -126,7 +131,7 @@ export class DesenhoProgramas extends DesenhoTexturas {
       defines.push("MAPA_EMISSIVO");
       por("uMapaEmissivo", mapa(mapaEmissivo, false));
     }
-    if (oclusao) {
+    if (oclusao && !semIluminacao) {
       defines.push("OCLUSAO");
       por("uOclusao", mapa(oclusao, true));
       por("uForcaOclusao", forcaOclusao);
@@ -138,7 +143,7 @@ export class DesenhoProgramas extends DesenhoTexturas {
       por("uGrao", [ruido, 1 / Math.max(0.01, escalaRuido * 4)]);
       this._criarRuido();
     }
-    if (translucido > 0) {
+    if (translucido > 0 && !semIluminacao) {
       defines.push("TRANSLUCIDO");
       por("uTransluz", translucido);
     }
@@ -146,19 +151,23 @@ export class DesenhoProgramas extends DesenhoTexturas {
       defines.push("CONTORNO");
       por("uContorno", [...corLinear(corContorno), contorno]);
     }
-    if (espelho) defines.push("ESPELHO");
-    if (rugosidade) defines.push(rugosidade === "azul" ? "RUGOSIDADE_AZUL" : "RUGOSIDADE");
-    const pessoa = definicoesDePessoa(dePessoa, por, mapa, () => {
-      const fios = tex && this._mapaDosFios(tex);
-      if (fios) nossas.add(fios);
-      return fios;
-    });
+    if (espelho && !semIluminacao) defines.push("ESPELHO");
+    if (rugosidade && !semIluminacao) defines.push(rugosidade === "azul" ? "RUGOSIDADE_AZUL" : "RUGOSIDADE");
+    const pessoa = semIluminacao
+      ? null
+      : definicoesDePessoa(dePessoa, por, mapa, () => {
+          const fios = tex && this._mapaDosFios(tex);
+          if (fios) nossas.add(fios);
+          return fios;
+        });
     if (pessoa) this._haPessoas = true;
     const m = {
       id: this._nMateriais++,
       defines,
       pessoa,
       recorteSuave,
+      semLuz: semIluminacao,
+      ordem: Number(ordem) || 0,
       cor: new Float32Array(rgb),
       textura: tex,
       repetir,
@@ -189,8 +198,9 @@ export class DesenhoProgramas extends DesenhoTexturas {
     this._lembrar(this._todosMateriais, m);
     this._materiaisPerdidos.register(m, { id: m.id, nossas });
     // compila já a variante sem ossos: os erros de GLSL aparecem onde o material é criado
-    // (os do motor esperam pela cena montada, para saírem logo na versão certa)
-    if (!this.adiarShaders && (superficie || vertice || fragmento)) this._programa(m, 0, true);
+    // (com compilarEmParalelo no arranque espera por pronto(), para não compilar a variante errada)
+    if (!this.adiarShaders && (superficie || vertice || fragmento) && !(this.compilarEmParalelo && this._fotogramas === 0))
+      this._programa(m, 0, true);
     return m;
   }
 
@@ -207,6 +217,19 @@ export class DesenhoProgramas extends DesenhoTexturas {
     variante = variantePara(m, variante);
     // ferramenta: true (a grelha do editor) desenha-se por inteiro em todos os modos
     if (m.ferramenta) variante &= ~(VARIANTE.LISO | VARIANTE.ARAME);
+    // materiais sem luz ignoram variantes de iluminação, reduzindo compilações de shaders
+    if (m.semLuz) {
+      variante &= ~(
+        VARIANTE.LEVE |
+        VARIANTE.SONDAS |
+        VARIANTE.LONGE |
+        VARIANTE.LUZES |
+        VARIANTE.CAUSTICAS |
+        VARIANTE.ARREDORES |
+        VARIANTE.MAPA_AMBIENTE |
+        VARIANTE.REALISTA
+      );
+    }
     const i = Number(comOssos) + (troca ? 3 : 0) + variante * 6;
     const feito = m._programas[i];
     if (feito && !feito.morto) return soPedir ? feito : this._acabado(feito);
@@ -305,6 +328,7 @@ export class DesenhoProgramas extends DesenhoTexturas {
       p.morto = false;
       this._programasVivos.set(chave, p);
       this._geridos.set(p.p, p);
+      this.estatisticas.compilacoes = (this.estatisticas.compilacoes ?? 0) + 1;
     }
     this._reserva?.delete(p);
     p.usos++;
@@ -360,34 +384,39 @@ export class DesenhoProgramas extends DesenhoTexturas {
     }
   }
 
-  // o que a cena usa neste momento
+  // o que a cena usa neste momento. Fora do modo LEVE, luzes, nevoeiro de altura, cáusticas e sombra de longe
+  // ficam sempre prontos por uniforms (reduz até 16x o número de variantes e evita recompilações a meio do jogo).
   _varianteCerta() {
     if (this._modo) return MODOS[this._modo];
     const o = this._opcoesNivel();
     const s = this.sol;
-    for (const l of this.luzes)
-      if (l.visivel && l.intensidade > 0) {
-        this._houveLuzes = true;
-        break;
-      }
+    const leve = !o.ggx && o.amostras <= 4;
+    if (this.luzes.size > 0) this._houveLuzes = true;
     return (
-      (!o.ggx && o.amostras <= 4 ? VARIANTE.LEVE : 0) |
+      (leve ? VARIANTE.LEVE : 0) |
       (this._sondas ? VARIANTE.SONDAS : 0) |
-      (this._houveLuzes ? VARIANTE.LUZES : 0) |
+      (leve && this._houveLuzes ? VARIANTE.LUZES : 0) |
       (this._arredores?.ha ? VARIANTE.ARREDORES : 0) |
       (this.ambiente.mapa ? VARIANTE.MAPA_AMBIENTE : 0) |
-      (this.agua?.causticas > 0 && this._nivel !== "baixa" ? VARIANTE.CAUSTICAS : 0) |
-      (this.ar?.densidade > 0 ? VARIANTE.ALTURA : 0) |
+      (leve && this.agua?.causticas > 0 && this._nivel !== "baixa" ? VARIANTE.CAUSTICAS : 0) |
+      (leve && this.ar?.densidade > 0 ? VARIANTE.ALTURA : 0) |
       varianteDasPessoas(this) |
-      (s?.longe && s.sombra && s.intensidade > 0 && this._nivel !== "baixa" ? VARIANTE.LONGE : 0)
+      (leve && s?.longe && s.sombra && s.intensidade > 0 && this._nivel !== "baixa" ? VARIANTE.LONGE : 0)
     );
   }
 
   _pedirVariante(v) {
     const lista = new Set();
+    if (this._padrao) {
+      lista.add(this._programa(this._padrao, 0, true, false, v, true));
+      lista.add(this._programa(this._padrao, 1, true, false, v, true));
+    }
     for (const l of this._ordem)
       if (l.n && !l.soSombra && l.material.visivel !== false)
         lista.add(this._programa(l.material, l.ossatura, true, l.troca, v, true));
+    for (const mm of this._multiMalhas)
+      if (mm.n && mm.material.visivel !== false)
+        lista.add(this._programa(mm.material, 0, true, false, v, true));
     return { v, lista };
   }
 
@@ -404,12 +433,13 @@ export class DesenhoProgramas extends DesenhoTexturas {
     if (quer !== this._variante) {
       if (p?.v !== quer) p = this._aCompilar = this._pedirVariante(quer);
     }
-    // há luzes apagadas: prepara já a versão com luzes, para acenderem sem soluço
+    // há luzes apagadas no modo LEVE: prepara já a versão com luzes, para acenderem sem soluço
     else if (
       !p &&
       this._fotogramas === 90 &&
       !this._modo &&
       this.luzes.size &&
+      (quer & VARIANTE.LEVE) &&
       !(quer & VARIANTE.LUZES)
     )
       p = this._aCompilar = this._pedirVariante(quer | VARIANTE.LUZES);
@@ -471,9 +501,43 @@ export class DesenhoProgramas extends DesenhoTexturas {
   }
 
   /**
+   * Programa de cor de um grupo sem bloquear o fotograma quando compilarEmParalelo está ativo.
+   * Enquanto a placa termina de compilar um material novo a meio do jogo, usa o shader base já pronto (se possível)
+   * ou devolve null nesse fotograma, evitando travadas.
+   * @param {object} material
+   * @param {number} ossatura
+   * @param {boolean} troca
+   * @returns {object | null}
+   */
+  _programaSemParar(material, ossatura, troca) {
+    if (!this.compilarEmParalelo || this._fotogramas <= 1) {
+      return this._programa(material, ossatura, false, troca);
+    }
+    const p = this._programa(material, ossatura, true, troca, this._variante, true);
+    if (!p.porLigar) return p;
+    const gl = this.gl;
+    this._extParalelo ??= gl.getExtension("KHR_parallel_shader_compile") || false;
+    if (!this._extParalelo || gl.isContextLost()) return this._acabado(p);
+    if (gl.getProgramParameter(p.p, this._extParalelo.COMPLETION_STATUS_KHR)) return this._acabado(p);
+    // regista em _aCompilar para ser acompanhado por _escolherVariante() e por testes que esperam o fim da compilação
+    (this._aCompilar ??= { v: this._variante, lista: new Set() }).lista.add(p);
+    if (
+      !material.vertice &&
+      !material.fragmento &&
+      !material.transparente &&
+      this._padrao &&
+      material !== this._padrao
+    ) {
+      const fb = this._programa(this._padrao, ossatura, true, troca, this._variante, true);
+      if (!fb.porLigar) return fb;
+    }
+    return null;
+  }
+
+  /**
    * Arranque rápido em cenas com muitos materiais: põe `render.compilarEmParalelo = true` antes de criares os materiais
    * e, com a cena montada, faz `await render.pronto((p) => barra(p))` antes de `jogo.iniciar()`.
-   * A placa compila tudo ao mesmo tempo, em vez de um shader de cada vez no primeiro fotograma.
+   * A placa compila materiais, sombras e pós-processamento HDR ao mesmo tempo, sem travar o primeiro fotograma.
    * `so(material)` limita a espera: devolve false nos materiais que só aparecem mais tarde (outra zona do jogo).
    * `render.adiarShaders = true` enquanto crias essa zona: os shaders dela só começam a compilar no `pronto()` seguinte.
    */
@@ -481,15 +545,41 @@ export class DesenhoProgramas extends DesenhoTexturas {
     const gl = this.gl;
     const ext = gl.getExtension("KHR_parallel_shader_compile");
     const lista = new Set();
+    const posLista = new Set();
     this._variante = this._varianteCerta();
+    if (this._padrao) {
+      lista.add(this._programa(this._padrao, 0, true, false, this._variante, true));
+      lista.add(this._programa(this._padrao, 1, true, false, this._variante, true));
+    }
     for (const l of this._ordem) {
       if (so && !so(l.material)) continue;
-      if (!l.soSombra) lista.add(this._programa(l.material, l.ossatura, true, l.troca));
+      if (!l.soSombra) lista.add(this._programa(l.material, l.ossatura, true, l.troca, this._variante, true));
       if (l.sombra && !l.material.transparente)
         lista.add(this._sombraDe(l.material, l.ossatura, true, l.troca));
     }
-    const total = lista.size;
-    while (ext && lista.size) {
+    for (const mm of this._multiMalhas) {
+      if (so && !so(mm.material)) continue;
+      lista.add(this._programa(mm.material, 0, true, false, this._variante, true));
+      if (mm.sombra && !mm.material.transparente)
+        lista.add(this._sombraDe(mm.material, 0, true, false));
+    }
+    // aquece também os shaders de acabamento HDR durante o carregamento, em vez de travar no 1.º fotograma
+    const querHdr =
+      this._opcoesNivel().hdr &&
+      this._hdrPossivel &&
+      this.mostrar !== "normais" &&
+      this.acabamento &&
+      !this._modo;
+    if (querHdr) {
+      this._pos ||= new Pos(gl, this.suave);
+      for (const p of this._pos.programasPendentes()) posLista.add(p);
+    }
+    const total = lista.size + posLista.size;
+    if (!total) {
+      aoAvancar?.(1);
+      return;
+    }
+    while (ext && (lista.size || posLista.size)) {
       for (const p of lista)
         if (
           p.morto ||
@@ -499,8 +589,13 @@ export class DesenhoProgramas extends DesenhoTexturas {
           lista.delete(p);
           this._acabado(p);
         }
-      aoAvancar?.(1 - lista.size / total);
-      if (lista.size) await new Promise((r) => setTimeout(r, 15));
+      for (const p of posLista)
+        if (gl.isContextLost() || gl.getProgramParameter(p.p, ext.COMPLETION_STATUS_KHR)) {
+          posLista.delete(p);
+          this._pos._pronto(p);
+        }
+      aoAvancar?.(1 - (lista.size + posLista.size) / total);
+      if (lista.size || posLista.size) await new Promise((r) => setTimeout(r, 15));
     }
     // sem essa extensão cada programa bloqueia: um de cada vez, para o ecrã não congelar
     let t = performance.now();
@@ -513,6 +608,15 @@ export class DesenhoProgramas extends DesenhoTexturas {
       await new Promise((r) => setTimeout(r, 0));
       t = performance.now();
     }
+    for (const p of posLista) {
+      this._pos._pronto(p);
+      feitos++;
+      if (performance.now() - t < 10) continue;
+      aoAvancar?.(feitos / total);
+      await new Promise((r) => setTimeout(r, 0));
+      t = performance.now();
+    }
+    aoAvancar?.(1);
   }
 
   _ligar(p) {
@@ -591,6 +695,7 @@ export class DesenhoProgramas extends DesenhoTexturas {
   libertarMaterial(m) {
     if (!m?._programas || m === this._padrao) return;
     this._tirarLotes((l) => l.material === m);
+    for (const mm of [...this._multiMalhas]) if (mm.material === m) mm.remover();
     this._largarMaterial(m);
   }
 
@@ -608,7 +713,7 @@ export class DesenhoProgramas extends DesenhoTexturas {
         g,
         (m = this.material({
           ...extras,
-          ...(mapas
+          ...(mapas && !g.semLuz
             ? {
                 normais: g.imagemNormais,
                 forcaNormais: g.forcaNormais,
@@ -627,6 +732,8 @@ export class DesenhoProgramas extends DesenhoTexturas {
           transparente: g.transparente,
           corte: g.corte,
           duplaFace: g.duplaFace,
+          semLuz: !!g.semLuz,
+          nome: g.nome || "",
         })),
       );
     }

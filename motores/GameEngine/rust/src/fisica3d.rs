@@ -1,5 +1,7 @@
 use crate::varredura::Varredura;
 use rapier3d::control::{CharacterCollision, EffectiveCharacterMovement, KinematicCharacterController};
+use rapier3d::parry::query::details::ShapeCastOptions;
+use rapier3d::parry::query::QueryDispatcher;
 use rapier3d::prelude::*;
 use wasm_bindgen::prelude::*;
 
@@ -540,10 +542,206 @@ impl Mundo3D {
         }
     }
 
+    /// Todos os corpos que se sobrepõem a uma forma (0 caixa, 1 bola, 2 cápsula, 3 cilindro), incluindo malhas.
+    /// Devolve grupos de 8 floats: [id, distancia, px, py, pz, nx, ny, nz], ordenados por distância.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sobrepoem_forma(
+        &self,
+        forma: u32,
+        px: f32,
+        py: f32,
+        pz: f32,
+        rx: f32,
+        ry: f32,
+        rz: f32,
+        a: f32,
+        b: f32,
+        c: f32,
+        ignorar: &[u32],
+        apenas: u32,
+        atravessa: u32,
+        fixos: bool,
+        sensores: bool,
+    ) -> Vec<f32> {
+        let shape = forma_consulta_3d(forma, a, b, c);
+        let pos = pose_consulta_3d(px, py, pz, rx, ry, rz);
+        let centro = Vector::new(px, py, pz);
+        let filtro_base = if fixos { QueryFilter::only_fixed() } else { QueryFilter::default() };
+        let filtro_base = if sensores { filtro_base } else { filtro_base.exclude_sensors() };
+        let pred = |_h: ColliderHandle, col: &Collider| {
+            passa_filtro_3d(col, ignorar, apenas, atravessa)
+        };
+        let filtro = filtro_base.predicate(&pred);
+        let consultas = self
+            .mundo
+            .broad_phase
+            .as_query_pipeline(&Varredura, &self.mundo.bodies, &self.mundo.colliders, filtro);
+        let mut achados: Vec<(f32, [f32; 8])> = Vec::new();
+        for (_, col) in consultas.intersect_shape(pos, &*shape) {
+            let id = col.user_data as f32;
+            let col_pos = col.position();
+            let (ponto, normal, dist) = match Varredura.contact(&(col_pos.inverse() * pos), col.shape(), &*shape, 0.01) {
+                Ok(Some(t)) => {
+                    let wp = col_pos.transform_point(t.point1);
+                    let wn = (col_pos.rotation * t.normal1).normalize_or_zero();
+                    let n = if wn.length_squared() > 1e-6 { wn } else { Vector::Y };
+                    (wp, n, (wp - centro).length())
+                }
+                _ => {
+                    let proj = col.shape().project_point(col_pos, centro, true);
+                    let v = centro - proj.point;
+                    let d = v.length();
+                    let n = if d > 1e-6 { v / d } else { Vector::Y };
+                    (proj.point, n, d)
+                }
+            };
+            achados.push((dist, [id, dist, ponto.x, ponto.y, ponto.z, normal.x, normal.y, normal.z]));
+        }
+        achados.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut saida = Vec::with_capacity(achados.len() * 8);
+        for (_, item) in achados {
+            saida.extend_from_slice(&item);
+        }
+        saida
+    }
+
+    /// Varre uma forma (0 caixa, 1 bola, 2 cápsula, 3 cilindro) ao longo de um segmento.
+    /// Devolve grupos de 8 floats: [id, distancia, px, py, pz, nx, ny, nz] (1 impacto, ou vários se «todos»).
+    #[allow(clippy::too_many_arguments)]
+    pub fn varrer_forma(
+        &self,
+        forma: u32,
+        ox: f32,
+        oy: f32,
+        oz: f32,
+        rx: f32,
+        ry: f32,
+        rz: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        max_dist: f32,
+        a: f32,
+        b: f32,
+        c: f32,
+        ignorar: &[u32],
+        apenas: u32,
+        atravessa: u32,
+        fixos: bool,
+        sensores: bool,
+        todos: bool,
+    ) -> Vec<f32> {
+        let dir_raw = Vector::new(dx, dy, dz);
+        let comp = dir_raw.length();
+        if comp <= 1e-6 || max_dist <= 0.0 {
+            let mut hits = self.sobrepoem_forma(forma, ox, oy, oz, rx, ry, rz, a, b, c, ignorar, apenas, atravessa, fixos, sensores);
+            let passo = 8;
+            let mut idx = 0;
+            while idx + passo <= hits.len() {
+                hits[idx + 1] = 0.0;
+                idx += passo;
+            }
+            if !todos && hits.len() > passo {
+                hits.truncate(passo);
+            }
+            return hits;
+        }
+        let dir = dir_raw / comp;
+        let shape = forma_consulta_3d(forma, a, b, c);
+        let pos = pose_consulta_3d(ox, oy, oz, rx, ry, rz);
+        let opcoes = ShapeCastOptions {
+            max_time_of_impact: max_dist,
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            compute_impact_geometry_on_penetration: true,
+        };
+        let mut vistos: Vec<ColliderHandle> = Vec::new();
+        let mut saida: Vec<f32> = Vec::new();
+        let limite = if todos { 64 } else { 1 };
+        for _ in 0..limite {
+            let filtro_base = if fixos { QueryFilter::only_fixed() } else { QueryFilter::default() };
+            let filtro_base = if sensores { filtro_base } else { filtro_base.exclude_sensors() };
+            let pred = |h: ColliderHandle, col: &Collider| {
+                !vistos.contains(&h) && passa_filtro_3d(col, ignorar, apenas, atravessa)
+            };
+            let filtro = filtro_base.predicate(&pred);
+            let consultas = self
+                .mundo
+                .broad_phase
+                .as_query_pipeline(&Varredura, &self.mundo.bodies, &self.mundo.colliders, filtro);
+            let Some((h, hit)) = consultas.cast_shape(&pos, dir, &*shape, opcoes) else {
+                break;
+            };
+            let col = &self.mundo.colliders[h];
+            let n = if hit.normal1.length_squared() > 1e-6 {
+                hit.normal1.normalize()
+            } else {
+                -dir
+            };
+            let p = hit.witness1;
+            saida.extend_from_slice(&[
+                col.user_data as f32,
+                hit.time_of_impact,
+                p.x,
+                p.y,
+                p.z,
+                n.x,
+                n.y,
+                n.z,
+            ]);
+            if !todos {
+                break;
+            }
+            vistos.push(h);
+        }
+        saida
+    }
+
     /// Eventos desde a última leitura: grupos [começou(1)/acabou(0), a, b, sensor].
     pub fn eventos(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.eventos)
     }
+}
+
+/// Constrói a forma usada em sobrepoem_forma e varrer_forma.
+fn forma_consulta_3d(forma: u32, a: f32, b: f32, c: f32) -> SharedShape {
+    match forma {
+        1 => SharedShape::ball(a.max(1e-4)),
+        2 => SharedShape::capsule_y(b.max(1e-4), a.max(1e-4)),
+        3 => SharedShape::cylinder(b.max(1e-4), a.max(1e-4)),
+        _ => SharedShape::cuboid(a.max(1e-4), b.max(1e-4), c.max(1e-4)),
+    }
+}
+
+/// Constrói a pose (posição + rotação eixo*ângulo) para consultas 3D.
+fn pose_consulta_3d(px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32) -> Pose {
+    let eixo = Vector::new(rx, ry, rz);
+    let rot = if eixo.length_squared() > 1e-12 {
+        Rotation::from_scaled_axis(eixo)
+    } else {
+        Rotation::IDENTITY
+    };
+    Pose::from_parts(Vector::new(px, py, pz), rot)
+}
+
+/// Verifica se um collider entra na consulta, respeitando semChoques, ignorar, apenas e atravessa.
+fn passa_filtro_3d(col: &Collider, ignorar: &[u32], apenas: u32, atravessa: u32) -> bool {
+    let grupos = col.collision_groups();
+    if grupos.filter.bits() == 0 {
+        return false;
+    }
+    let id = col.user_data as u32;
+    if ignorar.contains(&id) {
+        return false;
+    }
+    let m = grupos.memberships.bits();
+    if apenas != 0 && (m == u32::MAX || (m & apenas) == 0) {
+        return false;
+    }
+    if atravessa != 0 && m != u32::MAX && (m & atravessa) != 0 {
+        return false;
+    }
+    true
 }
 
 /// O Rapier só compara ângulos a menos de uma volta.

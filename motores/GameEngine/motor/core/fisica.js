@@ -639,11 +639,168 @@ export class Fisica {
       if (!x) return;
       s.add(x);
       if (x.corpo) s.add(x.corpo);
+      if (x.corpos) for (const c of x.corpos) s.add(c);
+      if (x.filhos)
+        for (const f of x.filhos) if (f.constructor?.formaColisao && f.corpo) s.add(f.corpo);
       if (x.dados) s.add(x.dados);
     };
     if (Array.isArray(ignorar) || ignorar instanceof Set) for (const x of ignorar) juntar(x);
     else juntar(ignorar);
     return s;
+  }
+
+  _idsIgnorados(ignorar) {
+    if (!ignorar) return new Uint32Array(0);
+    const ids = new Set();
+    const juntar = (x) => {
+      if (!x) return;
+      if (typeof x.id === "number") ids.add(x.id);
+      if (typeof x.corpo?.id === "number") ids.add(x.corpo.id);
+      if (Array.isArray(x.corpos))
+        for (const c of x.corpos) if (typeof c?.id === "number") ids.add(c.id);
+      if (Array.isArray(x.filhos))
+        for (const f of x.filhos)
+          if (f.constructor?.formaColisao && typeof f.corpo?.id === "number") ids.add(f.corpo.id);
+    };
+    if (Array.isArray(ignorar) || ignorar instanceof Set) for (const x of ignorar) juntar(x);
+    else juntar(ignorar);
+    return Uint32Array.from(ids);
+  }
+
+  _mascaraCamadas(nomes) {
+    if (!nomes?.length) return 0;
+    let m = 0;
+    for (const nome of nomes) m |= this.bitDaCamada(nome);
+    return m >>> 0;
+  }
+
+  _lerConsultasWasm(dados, comp = null) {
+    const passo = this.d3 ? 8 : 6;
+    const achados = [];
+    for (let i = 0; i + passo <= dados.length; i += passo) {
+      const corpo = this.corpos[dados[i]];
+      if (!corpo?.vivo) continue;
+      const distancia = dados[i + 1];
+      const ponto = this.d3
+        ? [dados[i + 2], dados[i + 3], dados[i + 4]]
+        : [dados[i + 2], dados[i + 3]];
+      const normal = this.d3
+        ? [dados[i + 5], dados[i + 6], dados[i + 7]]
+        : [dados[i + 4], dados[i + 5]];
+      const item = {
+        corpo,
+        no: corpo.dados?.no ?? corpo.dados ?? null,
+        ponto,
+        normal,
+        distancia,
+      };
+      if (comp !== null) item.fracao = comp > 1e-6 ? Math.min(1, distancia / comp) : 0;
+      achados.push(item);
+    }
+    return achados;
+  }
+
+  _sobrepoemWasm(forma, centro, opcoes, a, b, c = 0) {
+    const ignorar = this._idsIgnorados(opcoes.ignorar);
+    const apenas = this._mascaraCamadas(opcoes.apenas);
+    const atravessa = this._mascaraCamadas(opcoes.atravessa);
+    const fixos = !!opcoes.fixos;
+    const sensores = opcoes.sensores ?? true;
+    let dados;
+    if (this.d3) {
+      const r = opcoes.rotacao ?? [0, 0, 0];
+      dados = this.w.sobrepoem_forma(
+        forma,
+        centro[0],
+        centro[1],
+        centro[2],
+        r[0],
+        r[1],
+        r[2],
+        a,
+        b,
+        c,
+        ignorar,
+        apenas,
+        atravessa,
+        fixos,
+        sensores,
+      );
+    } else {
+      dados = this.w.sobrepoem_forma(
+        forma,
+        centro[0],
+        centro[1],
+        opcoes.angulo ?? 0,
+        a,
+        b,
+        ignorar,
+        apenas,
+        atravessa,
+        fixos,
+        sensores,
+      );
+    }
+    return this._lerConsultasWasm(dados, null);
+  }
+
+  _varrerWasm(forma, de, ate, opcoes, a, b, c = 0) {
+    const ignorar = this._idsIgnorados(opcoes.ignorar);
+    const apenas = this._mascaraCamadas(opcoes.apenas);
+    const atravessa = this._mascaraCamadas(opcoes.atravessa);
+    const fixos = !!opcoes.fixos;
+    const sensores = opcoes.sensores ?? false;
+    const todos = !!opcoes.todos;
+    const dx = ate[0] - de[0];
+    const dy = ate[1] - de[1];
+    const dz = this.d3 ? ate[2] - de[2] : 0;
+    const comp = this.d3 ? Math.hypot(dx, dy, dz) : Math.hypot(dx, dy);
+    let dados;
+    if (this.d3) {
+      const r = opcoes.rotacao ?? [0, 0, 0];
+      dados = this.w.varrer_forma(
+        forma,
+        de[0],
+        de[1],
+        de[2],
+        r[0],
+        r[1],
+        r[2],
+        dx,
+        dy,
+        dz,
+        comp,
+        a,
+        b,
+        c,
+        ignorar,
+        apenas,
+        atravessa,
+        fixos,
+        sensores,
+        todos,
+      );
+    } else {
+      dados = this.w.varrer_forma(
+        forma,
+        de[0],
+        de[1],
+        opcoes.angulo ?? 0,
+        dx,
+        dy,
+        comp,
+        a,
+        b,
+        ignorar,
+        apenas,
+        atravessa,
+        fixos,
+        sensores,
+        todos,
+      );
+    }
+    const hits = this._lerConsultasWasm(dados, comp);
+    return todos ? hits : (hits[0] ?? null);
   }
 
   _passaFiltro(c, { ignorarSet, sensores = true, fixos = false, apenas = null, atravessa = null }) {
@@ -759,13 +916,14 @@ export class Fisica {
   }
 
   /**
-   * Lista todos os corpos que se sobrepõem a uma esfera (3D) ou círculo (2D).
+   * Lista todos os corpos que se sobrepõem a uma esfera (3D) ou círculo (2D), incluindo malhas.
    * Devolve [{ corpo, no, ponto, normal, distancia }].
    */
   sobrepoemEsfera(centro, raio, opcoes = {}) {
+    if (!opcoes._semDebug) this._registoDebug({ tipo: "esfera", pos: [...centro], raio });
+    if (this.w.sobrepoem_forma) return this._sobrepoemWasm(FORMAS.bola, centro, opcoes, raio, 0, 0);
     const ignorarSet = this._ignorarSet(opcoes.ignorar);
     const filtro = { ...opcoes, ignorarSet };
-    if (!opcoes._semDebug) this._registoDebug({ tipo: "esfera", pos: [...centro], raio });
     const achados = [];
     for (const c of this.corpos) {
       if (!this._passaFiltro(c, filtro)) continue;
@@ -793,13 +951,14 @@ export class Fisica {
    * Lista todos os corpos que se sobrepõem a uma caixa centrada em «centro» com «tamanho» ([L, A, P] ou [L, A]).
    */
   sobrepoemCaixa(centro, tamanho, opcoes = {}) {
-    const ignorarSet = this._ignorarSet(opcoes.ignorar);
-    const filtro = { ...opcoes, ignorarSet };
     const hx = tamanho[0] / 2;
     const hy = tamanho[1] / 2;
     const hz = this.d3 ? (tamanho[2] ?? tamanho[0]) / 2 : 0;
     if (!opcoes._semDebug)
       this._registoDebug({ tipo: "caixa", pos: [...centro], tamanho: this.d3 ? [hx * 2, hy * 2, hz * 2] : [hx * 2, hy * 2] });
+    if (this.w.sobrepoem_forma) return this._sobrepoemWasm(FORMAS.caixa, centro, opcoes, hx, hy, hz);
+    const ignorarSet = this._ignorarSet(opcoes.ignorar);
+    const filtro = { ...opcoes, ignorarSet };
     const achados = [];
     for (const c of this.corpos) {
       if (!this._passaFiltro(c, filtro)) continue;
@@ -831,18 +990,20 @@ export class Fisica {
     return achados;
   }
 
-  /** Lista todos os corpos que se sobrepõem a uma cápsula vertical (3D). */
+  /** Lista todos os corpos que se sobrepõem a uma cápsula vertical (2D e 3D). */
   sobrepoemCapsula(centro, raio, altura, opcoes = {}) {
-    const meia = Math.max(0, altura / 2 - raio);
+    const meia = Math.max(0.001, altura / 2 - raio);
+    if (!opcoes._semDebug) this._registoDebug({ tipo: "capsula", pos: [...centro], raio, altura });
+    if (this.w.sobrepoem_forma) return this._sobrepoemWasm(FORMAS.capsula, centro, opcoes, raio, meia, 0);
     const ignorarSet = this._ignorarSet(opcoes.ignorar);
     const filtro = { ...opcoes, ignorarSet };
-    this._registoDebug({ tipo: "capsula", pos: [...centro], raio, altura });
     const achados = [];
     for (const c of this.corpos) {
       if (!this._passaFiltro(c, filtro)) continue;
       const e = c.estado();
       const py = Math.max(centro[1] - meia, Math.min(centro[1] + meia, e.y));
-      const r = this._maisPertoNoCorpo(c, [centro[0], py, centro[2]]);
+      const p = this.d3 ? [centro[0], py, centro[2]] : [centro[0], py];
+      const r = this._maisPertoNoCorpo(c, p);
       if (r.distancia <= raio) {
         achados.push({
           corpo: c,
@@ -857,13 +1018,22 @@ export class Fisica {
     return achados;
   }
 
+  /** Lista todos os corpos que se sobrepõem a um cilindro vertical (3D). */
+  sobrepoemCilindro(centro, raio, altura, opcoes = {}) {
+    if (!opcoes._semDebug) this._registoDebug({ tipo: "capsula", pos: [...centro], raio, altura });
+    if (this.d3 && this.w.sobrepoem_forma)
+      return this._sobrepoemWasm(FORMAS.cilindro, centro, opcoes, raio, Math.max(0.001, altura / 2), 0);
+    return this.sobrepoemCapsula(centro, raio, altura, opcoes);
+  }
+
   /**
    * Consulta genérica de sobreposição:
-   * fisica.sobrepoem({ forma: "bola"|"caixa"|"capsula", pos, raio, tamanho, altura, ...opcoes })
+   * fisica.sobrepoem({ forma: "bola"|"circulo"|"caixa"|"capsula"|"cilindro", pos, raio, tamanho, altura, ...opcoes })
    */
   sobrepoem({ forma = "bola", pos = [0, 0, 0], raio = 0.5, tamanho = [1, 1, 1], altura = 1.8, ...opcoes } = {}) {
     if (forma === "caixa") return this.sobrepoemCaixa(pos, tamanho, opcoes);
-    if (forma === "capsula" && this.d3) return this.sobrepoemCapsula(pos, raio, altura, opcoes);
+    if (forma === "capsula") return this.sobrepoemCapsula(pos, raio, altura, opcoes);
+    if (forma === "cilindro" && this.d3) return this.sobrepoemCilindro(pos, raio, altura, opcoes);
     return this.sobrepoemEsfera(pos, raio, opcoes);
   }
 
@@ -873,6 +1043,7 @@ export class Fisica {
    */
   varrerEsfera(de, ate, raio, opcoes = {}) {
     this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], raio });
+    if (this.w.varrer_forma) return this._varrerWasm(FORMAS.bola, de, ate, opcoes, raio, 0, 0);
     return this._varrer(de, ate, opcoes, {
       passo: Math.max(0.05, raio * 0.45),
       alcance: () => raio,
@@ -880,15 +1051,42 @@ export class Fisica {
     });
   }
 
+  /** Alias 2D de varrerEsfera. */
+  varrerCirculo(de, ate, raio, opcoes = {}) {
+    return this.varrerEsfera(de, ate, raio, opcoes);
+  }
+
   /** Varre uma caixa de «de» até «ate». */
   varrerCaixa(de, ate, tamanho, opcoes = {}) {
     const lados = this.d3 ? [tamanho[0], tamanho[1], tamanho[2] ?? tamanho[0]] : [tamanho[0], tamanho[1]];
     this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], tamanho: [...tamanho] });
+    if (this.w.varrer_forma)
+      return this._varrerWasm(FORMAS.caixa, de, ate, opcoes, lados[0] / 2, lados[1] / 2, this.d3 ? lados[2] / 2 : 0);
     return this._varrer(de, ate, opcoes, {
       passo: Math.max(0.05, Math.min(...lados) * 0.45),
       alcance: (direcao) => direcao.reduce((soma, v, i) => soma + (Math.abs(v) * lados[i]) / 2, 0),
       sobrepor: (p, op) => this.sobrepoemCaixa(p, tamanho, op),
     });
+  }
+
+  /** Varre uma cápsula vertical de «de» até «ate» (2D e 3D). */
+  varrerCapsula(de, ate, raio, altura, opcoes = {}) {
+    const meia = Math.max(0.001, altura / 2 - raio);
+    this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], raio, altura });
+    if (this.w.varrer_forma) return this._varrerWasm(FORMAS.capsula, de, ate, opcoes, raio, meia, 0);
+    return this._varrer(de, ate, opcoes, {
+      passo: Math.max(0.05, raio * 0.45),
+      alcance: (direcao) => Math.abs(direcao[1]) * meia + raio,
+      sobrepor: (p, op) => this.sobrepoemCapsula(p, raio, altura, op),
+    });
+  }
+
+  /** Varre um cilindro vertical de «de» até «ate» (3D). */
+  varrerCilindro(de, ate, raio, altura, opcoes = {}) {
+    this._registoDebug({ tipo: "varrer", de: [...de], ate: [...ate], raio, altura });
+    if (this.d3 && this.w.varrer_forma)
+      return this._varrerWasm(FORMAS.cilindro, de, ate, opcoes, raio, Math.max(0.001, altura / 2), 0);
+    return this.varrerCapsula(de, ate, raio, altura, opcoes);
   }
 
   /**
@@ -955,9 +1153,11 @@ export class Fisica {
     };
   }
 
-  /** Varrimento genérico: fisica.varrer({ forma: "bola"|"caixa", de, ate, raio, tamanho, ...opcoes }). */
-  varrer({ forma = "bola", de, ate, raio = 0.5, tamanho = [1, 1, 1], ...opcoes } = {}) {
+  /** Varrimento genérico: fisica.varrer({ forma: "bola"|"circulo"|"caixa"|"capsula"|"cilindro", de, ate, raio, tamanho, altura, ...opcoes }). */
+  varrer({ forma = "bola", de, ate, raio = 0.5, tamanho = [1, 1, 1], altura = 1.8, ...opcoes } = {}) {
     if (forma === "caixa") return this.varrerCaixa(de, ate, tamanho, opcoes);
+    if (forma === "capsula") return this.varrerCapsula(de, ate, raio, altura, opcoes);
+    if (forma === "cilindro" && this.d3) return this.varrerCilindro(de, ate, raio, altura, opcoes);
     return this.varrerEsfera(de, ate, raio, opcoes);
   }
 

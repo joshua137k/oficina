@@ -209,12 +209,12 @@ uniform sampler3D uSondas;
 #else
 #define Q_SONDAS false
 #endif
-#ifdef LONGE
+#if !defined(LEVE) || defined(LONGE)
 #define Q_LONGE (uSolLonge.x > 0.5)
 #else
 #define Q_LONGE false
 #endif
-#ifdef ALTURA
+#if !defined(LEVE) || defined(ALTURA)
 // quanto da névoa rasteira há entre a câmara e um ponto (a conta certa, sem marchar)
 float nevoaAltura(vec3 p){
   vec3 d = p - uCamara.xyz;
@@ -227,7 +227,7 @@ vec3 corDaNevoa(vec3 p){
   return mix(uNevoa.rgb, uSolCor.rgb, k * k * k * k * 0.35);
 }
 #endif
-#ifdef CAUSTICAS
+#if !defined(LEVE) || defined(CAUSTICAS)
 // a rede de luz que a água desenha no fundo
 float redeDeLuz(vec2 p){
   vec2 q = mod(p * 6.2831853, 6.2831853) - 250.0, i = q;
@@ -242,7 +242,7 @@ float redeDeLuz(vec2 p){
   return min(c * c * 3.5, 5.0);
 }
 #endif
-#ifdef LUZES
+#if !defined(LEVE) || defined(LUZES)
 #define Q_LUZES int(uContagem.x)
 #else
 #define Q_LUZES 0
@@ -492,10 +492,12 @@ ${
   if (uSolDir.w > 0.5 && sombra > 0.0) sombra = sombraDoSol(mundo, s.normal);
   r += contribuicao(s, uSolDir.xyz, V, uSolCor.rgb) * sombra;`
   }
-#ifdef CAUSTICAS
-  float fundura = uAgua.x - mundo.y;
-  if (fundura > 0.0 && uSolDir.y > 0.05 && s.normal.y > 0.0)
-    r += corDifusa(s) * uSolCor.rgb * (uAgua.y * sombra * s.normal.y * smoothstep(0.0, 0.5, fundura) * exp(-fundura * 0.22) * redeDeLuz((mundo.xz + uSolDir.xz / uSolDir.y * fundura) * 0.26));
+#if !defined(LEVE) || defined(CAUSTICAS)
+  if (uAgua.y > 0.0) {
+    float fundura = uAgua.x - mundo.y;
+    if (fundura > 0.0 && uSolDir.y > 0.05 && s.normal.y > 0.0)
+      r += corDifusa(s) * uSolCor.rgb * (uAgua.y * sombra * s.normal.y * smoothstep(0.0, 0.5, fundura) * exp(-fundura * 0.22) * redeDeLuz((mundo.xz + uSolDir.xz / uSolDir.y * fundura) * 0.26));
+  }
 #endif
   int n = Q_LUZES;
   for (int i = 0; i < n; i++) {
@@ -546,8 +548,9 @@ vec3 luzSimples(Superficie s, vec3 mundo){
 // névoa e conversão para as cores do ecrã
 vec3 paraEcra(vec3 c, vec3 mundo){
   float longe = uNevoa.a > 0.5 ? smoothstep(uContagem.y, uContagem.z, distance(mundo, uCamara.xyz)) : 0.0;
-#ifdef ALTURA
-  c = mix(c, corDaNevoa(mundo), 1.0 - (1.0 - longe) * (1.0 - nevoaAltura(mundo)));
+#if !defined(LEVE) || defined(ALTURA)
+  if (uAr.x > 0.0) c = mix(c, corDaNevoa(mundo), 1.0 - (1.0 - longe) * (1.0 - nevoaAltura(mundo)));
+  else c = mix(c, uNevoa.rgb, longe);
 #else
   c = mix(c, uNevoa.rgb, longe);
 #endif
@@ -741,11 +744,19 @@ ${pessoa.preparar}#ifdef CONTORNO
     s.emissivo += s.cor * uSolCor.rgb * (uTransluz * (atras * 0.6 + olha * olha * 0.8) * (0.45 + 0.55 * solEm(vMundo + uSolDir.xyz * 0.3)));
   }
 #endif
+#ifdef SEM_LUZ
+#ifdef TRANSPARENTE
+  saida_ = vec4(paraEcra(s.cor + s.emissivo, vMundo), s.alfa);
+#else
+  saida_ = vec4(paraEcra(s.cor + s.emissivo, vMundo), uQual.y > 0.5 ? 0.0 : 1.0);
+#endif
+#else
 #ifdef TRANSPARENTE
   saida_ = vec4(paraEcra(iluminar(s, vMundo), vMundo), s.alfa);
 #else
   // em HDR o alfa leva o brilho da superfície (usado nos reflexos de ecrã)
   saida_ = vec4(paraEcra(iluminar(s, vMundo), vMundo), uQual.y > 0.5 ? clamp(s.brilho, 0.0, 1.0) * 0.9 : 1.0);
+#endif
 #endif
 ${pessoa.fim}}`;
 }

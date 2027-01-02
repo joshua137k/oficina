@@ -245,6 +245,10 @@ export class DesenhoMalhas extends DesenhoProgramas {
       malhas.add(l.malha);
       materiais.add(l.material);
     }
+    for (const mm of this._multiMalhas) {
+      malhas.add(mm.malha);
+      materiais.add(mm.material);
+    }
     for (const [chave, l] of this._lotesLonge)
       if (!malhas.has(l.malha) || !materiais.has(l.material)) {
         l.apagar();

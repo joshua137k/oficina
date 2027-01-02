@@ -5,6 +5,8 @@ import { t } from "../core/lingua.js";
 
 export { Terreno } from "./terreno.js";
 export { Dispersao } from "./dispersao.js";
+export { MultiMalha } from "./multimalha.js";
+export { Relva } from "./relva.js";
 export { Som } from "./som.js";
 
 export class Temporizador extends NoCena {

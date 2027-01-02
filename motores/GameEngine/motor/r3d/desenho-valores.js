@@ -16,6 +16,7 @@ import {
 import { uniforme } from "../gl/gl.js";
 import { enviarMapa } from "./mapa-de-luz.js";
 import { ligarCobertura } from "./recorte.js";
+import { bolaDe } from "./objetos.js";
 
 /** Desenhar os lotes, com os valores que os shaders leem. */
 export class DesenhoValores extends DesenhoSombras {
@@ -263,6 +264,209 @@ export class DesenhoValores extends DesenhoSombras {
     return ((this._proj[5] * this.altura) / minimo) ** 2;
   }
 
+  /**
+   * Calcula o centro no mundo e o raio de uma instância de um lote.
+   * @param {object} l
+   * @param {number} i Índice da instância.
+   * @param {Float32Array} saida [x, y, z, r]
+   */
+  _centroInstancia(l, i, saida) {
+    const [bx, by, bz, raio] = bolaDe(l.malha);
+    const o = i * 8;
+    const t = l.t;
+    const e = l.e;
+    const sx = e[o];
+    const sy = e[o + 1];
+    const sz = e[o + 2];
+    const vx = bx * sx;
+    const vy = by * sy;
+    const vz = bz * sz;
+    const qx = t[o + 4];
+    const qy = t[o + 5];
+    const qz = t[o + 6];
+    const qw = t[o + 7];
+    const ax = qy * vz - qz * vy + qw * vx;
+    const ay = qz * vx - qx * vz + qw * vy;
+    const az = qx * vy - qy * vx + qw * vz;
+    saida[0] = t[o] + vx + 2 * (qy * az - qz * ay);
+    saida[1] = t[o + 1] + vy + 2 * (qz * ax - qx * az);
+    saida[2] = t[o + 2] + vz + 2 * (qx * ay - qy * ax);
+    saida[3] = raio * Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)) + (l.material.desloca ?? 0);
+  }
+
+  /**
+   * Ordena e desenha todos os lotes transparentes (não decalques) de trás para a frente,
+   * tanto entre materiais/malhas diferentes como entre instâncias do mesmo lote.
+   * @param {object[]} lotes
+   * @param {Float32Array} planos
+   * @param {number} qual
+   * @param {object | null} paredes
+   * @param {number} cortePx2
+   */
+  _desenharTransparentes(lotes, planos, qual, paredes, cortePx2) {
+    const gl = this.gl;
+    const e = this.estatisticas;
+    const [cx, cy, cz] = this.camara.pos;
+    const orto = !!this.camara.ortografica;
+    let fx = 0;
+    let fy = 0;
+    let fz = -1;
+    if (orto) {
+      const a = this.camara.alvo;
+      const dx = a[0] - cx;
+      const dy = a[1] - cy;
+      const dz = a[2] - cz;
+      const comp = Math.hypot(dx, dy, dz) || 1;
+      fx = dx / comp;
+      fy = dy / comp;
+      fz = dz / comp;
+    }
+    const dist = (x, y, z) => {
+      const dx = x - cx;
+      const dy = y - cy;
+      const dz = z - cz;
+      return orto ? dx * fx + dy * fy + dz * fz : dx * dx + dy * dy + dz * dz;
+    };
+    const centro = (this._transpCentro ||= new Float32Array(4));
+    const itens = (this._transpItens ||= []);
+    itens.length = 0;
+    const qualVista = this._vista3 + qual;
+
+    for (const l of lotes) {
+      const ordem = l.material.ordem ?? 0;
+      if (l.n === 1 || l.juntas || l.gravada) {
+        if (this._foraDeVista(l, planos, paredes, cortePx2)) {
+          e.cortados++;
+          continue;
+        }
+        let d2;
+        if (l.n === 1) {
+          this._centroInstancia(l, 0, centro);
+          d2 = dist(centro[0], centro[1], centro[2]);
+        } else {
+          let sx = 0;
+          let sy = 0;
+          let sz = 0;
+          for (let i = 0; i < l.n; i++) {
+            this._centroInstancia(l, i, centro);
+            sx += centro[0];
+            sy += centro[1];
+            sz += centro[2];
+          }
+          d2 = dist(sx / l.n, sy / l.n, sz / l.n);
+        }
+        itens.push({ l, i: -1, d2, ordem });
+        continue;
+      }
+
+      const testarPx = cortePx2 > 0 && !l.material.ferramenta;
+      let visiveis = 0;
+      for (let i = 0; i < l.n; i++) {
+        this._centroInstancia(l, i, centro);
+        const x = centro[0];
+        const y = centro[1];
+        const z = centro[2];
+        const r = centro[3];
+        let ve = true;
+        for (let k = 0; k < 24; k += 4) {
+          if (planos[k] * x + planos[k + 1] * y + planos[k + 2] * z + planos[k + 3] < -r) {
+            ve = false;
+            break;
+          }
+        }
+        if (!ve) continue;
+        const dx = x - cx;
+        const dy = y - cy;
+        const dz = z - cz;
+        const d2Euclid = dx * dx + dy * dy + dz * dz;
+        if (testarPx && r * r * cortePx2 < d2Euclid) continue;
+        if (paredes && paredes.tapada(x, y, z, r)) {
+          e.tapados++;
+          continue;
+        }
+        visiveis++;
+        itens.push({ l, i, d2: orto ? dx * fx + dy * fy + dz * fz : d2Euclid, ordem });
+      }
+      if (!visiveis) e.cortados++;
+    }
+
+    if (!itens.length) return;
+    itens.sort((a, b) => a.ordem - b.ordem || b.d2 - a.d2);
+
+    const corridas = (this._transpCorridas ||= []);
+    corridas.length = 0;
+    const lotesMult = (this._transpMult ||= new Set());
+    lotesMult.clear();
+
+    for (let k = 0; k < itens.length; k++) {
+      const it = itens[k];
+      if (it.i < 0) {
+        corridas.push({ l: it.l, inteiro: true, base: 0, quantos: it.l.n });
+        continue;
+      }
+      const l = it.l;
+      const lista = (l._ordIdx ||= []);
+      if (!lotesMult.has(l)) {
+        lista.length = 0;
+        lotesMult.add(l);
+      }
+      const base = lista.length;
+      lista.push(it.i);
+      let quantos = 1;
+      while (k + 1 < itens.length && itens[k + 1].l === l && itens[k + 1].i >= 0) {
+        lista.push(itens[++k].i);
+        quantos++;
+      }
+      corridas.push({ l, inteiro: false, base, quantos });
+    }
+
+    for (const l of lotesMult) {
+      l.subirOrdenados(qualVista, l._ordIdx, l._ordIdx.length);
+      l._ordIdx.length = 0;
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      this._emHdr ? gl.ZERO : gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA,
+    );
+    gl.depthMask(false);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+
+    let atual = null;
+    let material = null;
+    for (const r of corridas) {
+      const l = r.l;
+      const m = l.material;
+      const p = this._programaSemParar(m, l.ossatura, l.troca);
+      if (!p) continue;
+      if (p !== atual) {
+        atual = p;
+        gl.useProgram(p.p);
+        material = null;
+      }
+      if (m !== material) {
+        material = m;
+        this._uniformsMaterial(p, m);
+        if (m.duplaFace) gl.disable(gl.CULL_FACE);
+        else gl.enable(gl.CULL_FACE);
+      }
+      if (r.inteiro) {
+        this._desenharLote(l, l.vao, r.quantos);
+      } else {
+        const v = l.vistas[qualVista];
+        l.apontarOrdenados(v, r.base);
+        this._desenharLote(l, v.vao, r.quantos);
+      }
+    }
+
+    itens.length = 0;
+    corridas.length = 0;
+    lotesMult.clear();
+  }
+
   // os lotes que se veem: qual = 0 na câmara, 2 no espelho de água
   _desenharLotes(planos, qual) {
     const gl = this.gl;
@@ -274,10 +478,29 @@ export class DesenhoValores extends DesenhoSombras {
     const multi = this._multi.grupos.size && this.usarMultiDraw && this._modo !== "arame" ? this._multi : null;
     multi?.comecarPassagem();
     this._passagem = espelho ? "trianguloReflexo" : "trianguloImagem";
+    const transpLotes = (this._transpLotes ||= []);
+    transpLotes.length = 0;
     let atual = null;
     let material = null;
+    let faltamMultiOpacas = this._multiMalhas.size > 0;
     let faltamFios = !!this._cabelos;
     let comCobertura = false;
+    const desenharMultiOpacas = () => {
+      faltamMultiOpacas = false;
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (comCobertura) {
+        ligarCobertura(this, null);
+        comCobertura = false;
+      }
+      for (const mm of this._multiMalhas) {
+        if (mm.material.transparente) continue;
+        mm.desenhar(planos, paredes, false);
+      }
+      atual = null;
+      material = null;
+    };
     for (const l of this._obterAtivos()) {
       // a primeira peça de um grupo que aparece desenha-as todas
       const grupoMulti = multi && l._noGrupo ? multi.grupoDe(l) : null;
@@ -291,6 +514,11 @@ export class DesenhoValores extends DesenhoSombras {
         (semCeu && this._eCeu(l))
       )
         continue;
+      const m = l.material;
+      if (m.transparente && !m.colado) {
+        transpLotes.push(l);
+        continue;
+      }
       let v = null;
       if (!grupoMulti) {
         if (this._foraDeVista(l, planos, paredes, cortePx2)) {
@@ -303,14 +531,15 @@ export class DesenhoValores extends DesenhoSombras {
           continue;
         }
       }
-      const m = l.material;
-      // o cabelo em fios vem depois do que é opaco e antes do que é transparente
+      if (faltamMultiOpacas && m.transparente) desenharMultiOpacas();
+      // o cabelo em fios vem depois do que é opaco e antes dos decalques e transparentes
       if (faltamFios && m.transparente) {
         faltamFios = false;
         this._cabelos.desenhar(planos, espelho);
         atual = null;
       }
-      const p = this._programa(m, l.ossatura, false, l.troca);
+      const p = this._programaSemParar(m, l.ossatura, l.troca);
+      if (!p) continue;
       if (p !== atual) {
         atual = p;
         gl.useProgram(p.p);
@@ -330,9 +559,7 @@ export class DesenhoValores extends DesenhoSombras {
         if (cobertura || comCobertura) ligarCobertura(this, cobertura ? m : null, espelho);
         comCobertura = cobertura;
         if (m.transparente) {
-          // os transparentes ficam no fim da ordem; não são ordenados por distância
           gl.enable(gl.BLEND);
-          // em HDR o alfa é o brilho do que é opaco, para os reflexos: um transparente tapa-o, não o aumenta
           gl.blendFuncSeparate(
             gl.SRC_ALPHA,
             gl.ONE_MINUS_SRC_ALPHA,
@@ -346,10 +573,33 @@ export class DesenhoValores extends DesenhoSombras {
       else this._desenharLote(l, v.vao, v.n);
     }
     if (comCobertura) ligarCobertura(this, null);
+    if (faltamMultiOpacas) desenharMultiOpacas();
+    if (faltamFios) this._cabelos.desenhar(planos, espelho);
+    if (transpLotes.length) {
+      this._desenharTransparentes(transpLotes, planos, qual, paredes, cortePx2);
+      transpLotes.length = 0;
+    }
+    if (this._multiMalhas.size && !espelho) {
+      let abriuBlend = false;
+      for (const mm of this._multiMalhas) {
+        if (!mm.material.transparente) continue;
+        if (!abriuBlend) {
+          abriuBlend = true;
+          gl.enable(gl.BLEND);
+          gl.blendFuncSeparate(
+            gl.SRC_ALPHA,
+            gl.ONE_MINUS_SRC_ALPHA,
+            this._emHdr ? gl.ZERO : gl.ONE,
+            gl.ONE_MINUS_SRC_ALPHA,
+          );
+          gl.depthMask(false);
+        }
+        mm.desenhar(planos, paredes, false);
+      }
+    }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindVertexArray(null);
-    if (faltamFios) this._cabelos.desenhar(planos, espelho);
   }
 }
