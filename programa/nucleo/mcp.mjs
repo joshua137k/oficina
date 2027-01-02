@@ -15,7 +15,6 @@ import * as P from "./projetos.mjs";
 import { mudarFicheiro, textoDoAviso as avisoDeFicheiro } from "./referencias.mjs";
 import { criarServidor } from "./servidor.mjs";
 import { abrir, fechar, pausa } from "./ver.mjs";
-import { clicar, escrever } from "./ver-pagina.mjs";
 import { fugasDoJogo, medirJogo } from "./medidas.mjs";
 import { procurar } from "./procura.mjs";
 import { reporAntes, substituir } from "./substituir.mjs";
@@ -26,11 +25,28 @@ import { formasDoGlb } from "./formas.mjs";
 import { exportarHtml } from "./exportar-html.mjs";
 import { exportarProjeto } from "./exportar.mjs";
 import { FERRAMENTA_DE_ANIMACAO } from "./mcp-animacao.mjs";
-import { AJUDA_DO_DEPURADOR, contarErro, depurar, eDoDepurador } from "./mcp-depurador.mjs";
+import { AJUDA_DO_DEPURADOR } from "./mcp-depurador.mjs";
 import { verAnimacoes } from "./poses.mjs";
 import { estadoDoCompilador } from "./compilador.mjs";
 import { ACOES } from "./ensaios.mjs";
 import { verificarProjeto } from "./verificar.mjs";
+import { formatarMapaEspacial, inspecionarVista } from "./visao-espacial.mjs";
+import {
+  apagarEnsaio,
+  correrEnsaio,
+  correrTodosEnsaios,
+  executarPassos,
+  gravarEnsaio,
+  listarEnsaios,
+} from "./ensaios-jogo.mjs";
+import { contextoDoProjeto, formatarContexto } from "./contexto-projeto.mjs";
+import { autocorrigirProjeto, dicaDeCorrecao } from "./autocorrigir.mjs";
+import {
+  compararCheckpoint,
+  criarCheckpoint,
+  listarCheckpoints,
+  restaurarCheckpoint,
+} from "./checkpoints.mjs";
 
 console.log = (...a) => console.error(...a);
 const FILHOS = [
@@ -54,11 +70,11 @@ Os .glb e as cenas que o guião cria a meio do jogo vão em «static precarregar
 ANTES DE ESCREVER CÓDIGO, usa o que a engine já tem: procura o nó em oficina_tipos (e, na skill «oficina», em programar/reutilizar.md). Teclado é this.input, esperar é this.esperar, câmara que segue é o nó Camara ou Camara2D, o ponto do tabuleiro onde se clicou é camara.ecraParaPlanoY(x, y, altura), inimigo é o nó Inimigo ou Inimigo2D. Só escreves código para o que é próprio do jogo.
 
 Como fazer um jogo com cenas:
-1. oficina_guia (sem argumentos), depois oficina_projetos. Projeto novo: oficina_criar (tipo "jogo").
-2. Uma cena é um ficheiro cenas/*.cena.json com uma árvore de nós. Lê com oficina_cena e muda com oficina_cena_mudar (valida tudo). Os tipos de nó e as propriedades estão em oficina_tipos (com «projeto», também os nós próprios dele).
+1. oficina_guia (sem argumentos), depois oficina_projetos. Projeto existente: começa SEMPRE por oficina_contexto (dá-te cenas, notas da IA, guiões, recursos, ensaios, checkpoints e saúde num só pedido). Projeto novo: oficina_criar (tipo "jogo" ou "jogo2d").
+2. Uma cena é um ficheiro cenas/*.cena.json com uma árvore de nós. Lê com oficina_cena e muda com oficina_cena_mudar (valida tudo). Escreve uma propriedade «nota» curta nos nós importantes (aparece no topo do Inspetor para o humano perceber o que fizeste). Antes de alterações grandes, cria um ponto de restauro com oficina_checkpoint (acao:"criar"). Os tipos de nó e as propriedades estão em oficina_tipos (com «projeto», também os nós próprios dele).
 3. O comportamento vai em guiões: guioes/*.js com «export default class extends Guiao». Escreve-os com as tuas ferramentas de ficheiros.
    CÓDIGO LEGÍVEL É OBRIGATÓRIO: quem faz o jogo lê-o e muda-o. Uma instrução por linha, indentado, nomes inteiros em português, tipos em JSDoc (@type, @param, @returns), campos no cimo da classe, o que se afina em «static propriedades», funções até 60 linhas, um bloco /** */ por cima de cada função a dizer o que faz e nenhum comentário dentro das funções (vale para o que crias e para o que editas). Regras e exemplo em oficina_guia, «Código que se lê». No fim corre oficina_codigo: só está pronto com «Nada a dizer» nos teus ficheiros.
-4. Vê o que fizeste: oficina_ver (a cena no editor; com de:"camara", o enquadramento do jogo) e oficina_jogar (corre o jogo, carrega em teclas, devolve imagem, consola e números). Não digas que está pronto sem 0 erros na consola.
+4. Vê o que fizeste e testa: oficina_ver (com de:"grade" ou vistas:[...] para vários ângulos de uma vez, etiquetas:true, colisoes:true, espacial:true, ou camara:{de,para}), oficina_espaco (posições, caixas AABB e alertas de objetos a flutuar/sobrepostos sem gastar imagem), oficina_jogar (passos + afirmar/afirmarIgual/afirmarExiste/afirmarSemErros/afirmarFps/esperarAte/segurar/rato, podendo gravar diretamente em ensaios/*.json com guardarEnsaio) e oficina_ensaios (corre os ensaios/*.json gravados, que também o humano pode correr num clique no editor e são excluídos da exportação final). Usa oficina_verificar (e oficina_corrigir para arrumar precarregar/código/cenas). Não digas que está pronto sem 0 erros na consola.
 5. Procura com oficina_procurar antes de mudar nomes. Para trocar um texto em todo o projeto há oficina_substituir (mostra primeiro, e desfaz-se). A água de um jogo é o nó Agua; o Liquido (gotas) é pesado, só para um pormenor ou uma simulação. Os guiões importam «../motor/…», mas um projeto não tem essa pasta: o motor é o da Oficina, e junta-se ao exportar e ao compilar. Não a cries. Orçamento para telemóvel: 300 mil triângulos e 150 chamadas. Mudar a cor ou a textura de uma parte de um .glb: propriedade materiais do Modelo, da Dispersao ou da Multidao, sem Blender. Muitos inimigos (50 a 15 000): nó Multidao, não muitos Inimigo. Inimigos e multidões que saltam buracos ou caem de beiras: Navegacao com saltar, cair e trepar. Escadas de mão, para o jogador e para os inimigos: nó Escada. Dois a quatro jogadores com o ecrã dividido: uma Camara por jogador, com «jogador» 1 a 4 (e «jogador» no Personagem e no Ecra dos letreiros). Um mapa ou retrovisor num canto: outra Camara com «canto». Pés que assentam em rampas e degraus: nó PesNoChao dentro do Modelo; uma mão que agarra: MaoAgarra; a cabeça que olha: OlharPara. Um corpo que cai ao morrer: Ragdoll. A animação a levar a personagem: andaPelaAnimacao no Modelo. Muitas partículas: Particulas com naPlaca. Água que cai, escorre e enche (tanque, torneira, inundação): nó Liquido; um lago ou mar: nó Agua. Contas pesadas num jogo de PC: jogo.calculo() (WebGPU; null onde não há).
 6. Compilar: oficina_compilar. Uma pasta completa, com o motor, que corre e compila sem a Oficina: oficina_exportar. Para testar o .exe/.apk a sério: oficina_testar. Se a compilação falhar sem razão aparente: oficina_compilador.
 Como fazer uma app (gestão, formulários, listas, ferramentas) em vez de um jogo: lê oficina_guia com tema "apps". Começa por oficina_criar com o tipo "app-gestao" se ela guarda registos; os dados vão em SQLite com AppBridge.db(). Experimenta-a com oficina_jogar: {clicar:"texto do botão"} e {escrever:{campo:"rótulo",texto:"…"}}.
@@ -388,8 +404,52 @@ const F = {
     },
   },
   oficina_animacao: FERRAMENTA_DE_ANIMACAO,
+  oficina_contexto: {
+    d: "Devolve num único pedido o mapa completo do projeto para uma IA trabalhar sem adivinhar: projeto.json, todas as cenas, notas deixadas nos nós, guiões (métodos e precarregar), recursos, ensaios/*.json e último resultado, checkpoints recentes e saúde (erros/avisos/otimização). Usa no início de qualquer tarefa num projeto existente.",
+    p: {
+      ...proj,
+      detalhe: {
+        type: "string",
+        enum: ["resumo", "completo"],
+        description: "resumo (omissão, compacto) ou completo (inclui a árvore completa de cada cena)",
+      },
+    },
+    r: ["projeto"],
+    f: async (a) => {
+      const ctx = await contextoDoProjeto(P.achar(a.projeto), { detalhe: a.detalhe || "resumo" });
+      return formatarContexto(ctx, a.detalhe || "resumo");
+    },
+  },
+  oficina_espaco: {
+    d: "Lê o mapa geométrico 3D/2D da cena sem imagem (rápido e leve em tokens): posições no mundo, caixas AABB (min/max/tamanho), altura acima do chão/terreno, distância e visibilidade na câmara ativa, colisores, notas e alertas automáticos de nós a flutuar, sobrepostos ou fora da câmara.",
+    p: {
+      ...proj,
+      ...cenaP,
+      no: { type: "string", description: "Filtra por caminho ou nome de nó" },
+      pertoDe: {
+        type: "object",
+        description: "{ pos: [x, y, z], raio: metros } — devolve só os nós dentro deste raio, ordenados por distância",
+      },
+      limite: { type: "number", description: "Máximo de nós na tabela (por omissão 80)" },
+    },
+    r: ["projeto"],
+    f: async (a) => {
+      const s = await nucleo();
+      const p = P.achar(a.projeto);
+      const f = a.cena || principal(p);
+      const { cena } = C.lerCena(p, f);
+      await semPresos(p);
+      const res = await inspecionarVista(s, p, cena, {
+        semImagem: true,
+        filtroNo: a.no || null,
+        pertoDe: a.pertoDe || null,
+        limite: a.limite ?? 80,
+      });
+      return `${f}\n${formatarMapaEspacial(res.mapa)}\n${consola(res.consola)}`;
+    },
+  },
   oficina_ver: {
-    d: "Imagem de uma cena no editor, sem a correr. de: frente, direita, cima, tras, esquerda, perspetiva ou camara (a câmara ativa do jogo, também sem perspetiva: é a maneira de conferir o enquadramento sem correr o jogo). De frente, dos lados e de cima não há perspetiva nem névoa. no: foca este nó. isolar: mostra só o nó de «no», com os filhos e as luzes da cena, sem o que está à volta. animacao: mostra a cena num instante de uma animação de um Animador, por exemplo {no:'Animador',nome:'abrir',t:0.5}; com um Modelo, mostra o boneco nessa pose, com os ossos por cima. modo: completo (igual ao jogo, por omissão), textura, solido (cor lisa, o mais leve) ou arame (só as linhas, para ver a malha). sem: o que se desliga no modo completo. Uma cena de interface vê-se em 2D: escolhe o aparelho, ou «todos» para ver os quatro tamanhos de uma vez.",
+    d: "Imagem (ou várias imagens) de uma cena no editor, sem a correr. de: frente, direita, cima, tras, esquerda, perspetiva, camara (a câmara ativa do jogo) ou grade (4 vistas de uma vez: perspetiva, cima, frente e camara). Também aceita vistas:[\"perspetiva\",\"cima\",...] ou camara:{de:[x,y,z],para:[x,y,z]} para qualquer ângulo livre. etiquetas:true escreve o nome dos nós na imagem; colisoes:true desenha todos os colisores; espacial:true junta a tabela de caixas AABB e alertas de flutuação/sobreposição. no: foca este nó. isolar: mostra só «no». animacao: pose num instante de Animador ou Modelo. modo: completo, textura, solido ou arame. sem: partes desligadas. aparelho: para cenas de interface (Ecra).",
     p: {
       ...proj,
       ...cenaP,
@@ -398,6 +458,18 @@ const F = {
         description: "{ no: o Animador ou o Modelo, nome: a animação, t: segundos }",
       },
       de: { type: "string" },
+      vistas: {
+        type: "array",
+        items: { type: "string" },
+        description: "Lista até 4 vistas a devolver de uma vez, ex.: ['perspetiva', 'cima', 'camara']",
+      },
+      camara: {
+        type: "object",
+        description: "Ponto de vista livre 3D: { de: [x, y, z], para: [x, y, z] }",
+      },
+      etiquetas: { type: "boolean", description: "Desenha etiquetas com o nome dos nós sobre a imagem" },
+      colisoes: { type: "boolean", description: "Desenha todas as formas de colisão na vista" },
+      espacial: { type: "boolean", description: "Junta o mapa espacial (posições, AABBs e alertas) à resposta" },
       no: { type: "string" },
       modo: { type: "string", enum: ["completo", "textura", "solido", "arame"] },
       sem: {
@@ -427,6 +499,39 @@ const F = {
       const f = a.cena || principal(p);
       const { cena } = C.lerCena(p, f);
       if (a.isolar && !a.no) throw new P.Erro("para isolar, diz também o nó em «no»");
+      // caminho multi-vista / câmara livre / etiquetas / mapa espacial (quando não é pose de animação nem cena Ecra com aparelho)
+      const usarAvancado =
+        !a.animacao &&
+        !a.aparelho &&
+        (a.de === "grade" ||
+          (Array.isArray(a.vistas) && a.vistas.length > 0) ||
+          !!a.camara ||
+          !!a.etiquetas ||
+          !!a.colisoes ||
+          !!a.espacial);
+      if (usarAvancado) {
+        await semPresos(p);
+        const res = await inspecionarVista(s, p, cena, a);
+        const e = res.estatisticas;
+        const avisosVista = res.capturas
+          .filter((c) => c.aviso)
+          .map((c) => c.aviso)
+          .join("\n");
+        const cab = e
+          ? `${f}: ${e.nos} nós, ${e.triangulos ?? e.sprites ?? 0} ${e.triangulos !== undefined ? "triângulos" : "sprites"}, ${e.chamadas} chamadas.`
+          : `${f}: vista não abriu.`;
+        const rotulos = res.capturas.length > 1 ? `\nVistas (${res.capturas.length}): ${res.capturas.map((c) => c.rotulo).join(" · ")}` : "";
+        const linhasTexto = [
+          cab + rotulos,
+          res.falhas.length ? "Faltam: " + res.falhas.map((x) => x.erro).join("; ") : "",
+          avisosVista,
+          res.mapa ? "\n" + formatarMapaEspacial(res.mapa) : "",
+          consola(res.consola),
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return [...res.capturas.map((c) => imagem(c.imagem)), texto(linhasTexto)];
+      }
       const an = a.animacao;
       const dono = an ? C.achar(cena, an.no).no : null;
       const eModelo = dono?.tipo === "Modelo";
@@ -506,10 +611,15 @@ const F = {
     },
   },
   oficina_jogar: {
-    d: "Corre um jogo ou app sem janela e devolve imagem, consola e números. passos (por ordem): {tecla:'KeyW',ms:800}, {esperar:500}, {toque:[x,y]}, {clicar:'Novo artigo'} (o texto que se lê no botão, ligação ou linha, ou um seletor de CSS), {escrever:{campo:'Nome',texto:'Café'}} (o campo pelo rótulo; numa lista, escolhe a opção), {js:'expressão'} (o resultado vem na resposta), {foto:true}. Se um clicar ou um escrever falhar, pára aí e diz porquê. Aqui, AppBridge.db() começa sempre vazia: não toca nos dados do utilizador. No jogo com cenas: window.__arvore.cena.obter('Jogador').pos. " + AJUDA_DO_DEPURADOR,
+    d: "Corre um jogo ou app sem janela e devolve imagem, consola, asserções e números. passos (por ordem): {tecla:'KeyW',ms:800}, {segurar:['KeyW','Space'],ms:500}, {esperar:500}, {esperarAte:'expr JS',limiteMs:5000}, {toque:[x,y]}, {rato:{de:[x1,y1],para:[x2,y2],ms:250}}, {clicar:'Novo artigo'}, {escrever:{campo:'Nome',texto:'Café'}}, {js:'expr'}, {afirmar:'expr',nome:'...'}, {afirmarIgual:'expr',esperado:1,tolerancia:0.1}, {afirmarExiste:'Jogador'}, {afirmarSemErros:true}, {afirmarFps:25}, {afirmarOrcamento:{triangulos:300000,chamadas:150,msCpu:16.6}}, {foto:true|'rotulo'}. Também aceita ensaio:'ensaios/nome.json' para correr um ensaio gravado, ou guardarEnsaio:{nome,descricao,ficheiro?} para gravar os passos em ensaios/*.json. " + AJUDA_DO_DEPURADOR,
     p: {
       ...proj,
       cena: { type: "string", description: "Só esta cena. Vazio: a principal" },
+      ensaio: { type: "string", description: "Corre um ensaio gravado em ensaios/*.json (ex.: ensaios/movimento.json)" },
+      guardarEnsaio: {
+        type: "object",
+        description: "{ nome, descricao?, ficheiro? } — grava estes passos em ensaios/*.json para correr depois e no editor",
+      },
       servidor: {
         type: "boolean",
         description:
@@ -522,153 +632,205 @@ const F = {
     f: async (a) => {
       const s = await nucleo();
       const p = P.achar(a.projeto);
-      const T = {
-        pc: [1280, 720, 1, false],
-        telemovel: [390, 844, 2, true],
-        "telemovel-deitado": [844, 390, 2, true],
-      }[a.aparelho ?? "pc"];
-      const rust = [];
-      await semPresos(p);
-      const sv = a.servidor ? await s.API.servidorArrancar({ id: p.id }) : null;
-      const fechaServidor = async () => {
-        if (!sv) return [];
-        const t = s.trabalhos.get(sv.trabalho);
-        await s.API.servidorParar({ id: p.id });
-        return t.registo.slice(-15);
-      };
-      const g = await abrir(
-        `${s.enderecoDoJogo(p)}index.html${a.cena ? "?cena=" + encodeURIComponent(a.cena) : ""}`,
-        { largura: T[0], altura: T[1], escala: T[2], movel: T[3] },
-      );
-      const saida = [];
-      const notas = [];
-      try {
-        const motor = p.tipo !== "app";
-        const pronto = await arrancou(g, motor, p.rust ? 200000 : 25000);
-        if (!pronto) notas.push("O jogo não chegou a arrancar.");
-        await pausa(400);
-        for (const q of a.passos ?? []) {
-          if (q.tecla) await g.tecla(q.tecla, Math.min(8000, q.ms ?? 80));
-          if (q.esperar) {
-            const limite = 120000;
-            const total = Math.max(0, Math.min(limite, Number(q.esperar) || 0));
-            if (q.esperar > limite)
-              notas.push(`esperar limitado a ${limite} ms (pediste ${q.esperar} ms).`);
-            for (let falta = total; falta > 0; ) {
-              const passo = Math.min(5000, falta);
-              await pausa(passo);
-              falta -= passo;
-              if (falta > 0) await g.avaliar("1").catch(() => {});
-            }
-          }
-          if (q.toque) {
-            const [x, y] = q.toque;
-            await g.rato("mover", x, y);
-            await g.rato("descer", x, y);
-            await pausa(q.ms ?? 60);
-            await g.rato("subir", x, y);
-          }
-          if (q.clicar !== undefined || q.escrever) {
-            try {
-              if (q.escrever) await escrever(g, q.escrever);
-              else await clicar(g, q.clicar);
-            } catch (erro) {
-              const passo = a.passos.indexOf(q) + 1;
-              notas.push(`Parei no passo ${passo} (${JSON.stringify(q)}): ${erro.message}`);
-              break;
-            }
-            await pausa(q.ms ?? 250);
-          }
-          if (q.js) {
-            try {
-              notas.push(`${q.js} = ${JSON.stringify(await g.avaliar(q.js))}`);
-            } catch (e) {
-              notas.push(`${q.js} deu erro: ${e.message.split("\n")[0]}`);
-            }
-          }
-          if (eDoDepurador(q)) notas.push(await depurar(g, q));
-          if (q.foto) saida.push(imagem(await g.imagem()));
-        }
-        saida.push(imagem(await g.imagem()));
-        notas.push(await contarErro(g));
-        // a lista de materiais só começa a contar quando alguém pergunta por ela
-        await g.avaliar("window.__motor?.render?.resumoMateriais?.(1)?.length").catch(() => null);
-        await pausa(120);
-        const n = await g
-          .avaliar(
-            `window.__motor ? (() => {
-              const e = __motor.estatisticas;
-              const r = __motor.render;
-              const re = r?.estatisticas;
-              const t = re?.tempos ?? {};
-              return {
-                fps: Math.round(e.fps),
-                msCpu: +e.msCpu.toFixed(2),
-                piores5: +(e.msCpuPiores5 ?? 0).toFixed(2),
-                maximo: +(e.msCpuMaximo ?? 0).toFixed(2),
-                partes: {
-                  logica: +(e.msLogica ?? 0).toFixed(2),
-                  fisica: +(e.msFisica ?? 0).toFixed(2),
-                  niveis: +(t.niveis ?? 0).toFixed(2),
-                  tapados: +(t.tapados ?? 0).toFixed(2),
-                  sombras: +(t.sombras ?? 0).toFixed(2),
-                  lotes: +(t.lotes ?? 0).toFixed(2),
-                  acabamento: +(t.acabamento ?? 0).toFixed(2),
-                },
-                triangulos: re?.triangulos,
-                sprites: re?.sprites,
-                chamadas: re?.chamadas,
-                erros: e.erros,
-                materiais: r?.resumoMateriais?.(3) ?? [],
-                avisoTapados: r?._avisoTapados ?? null,
-              };
-            })() : null`,
-          )
-          .catch(() => null);
-        const linhasResumo = [];
-        if (n) {
-          const contagem =
-            n.triangulos !== undefined
-              ? `${n.triangulos} triângulos`
-              : `${n.sprites ?? 0} sprites`;
-          linhasResumo.push(
-            `Neste PC: ${n.fps} fps, ${contagem}, ${n.chamadas} chamadas, ${n.erros} erros no jogo.`,
-          );
-          const p = n.partes;
-          linhasResumo.push(
-            `Tempos: CPU ${n.msCpu} ms (5% piores ${n.piores5} ms, máx ${n.maximo} ms) · lógica ${p.logica} · física ${p.fisica} · níveis ${p.niveis} · tapados ${p.tapados} · sombras ${p.sombras} · lotes ${p.lotes} · acabamento ${p.acabamento}`,
-          );
-          if (n.materiais?.length) {
-            const listaMat = n.materiais
-              .map((m) => `${m.nome} (${m.triangulos} tri, ${m.chamadas} ch)`)
-              .join(", ");
-            linhasResumo.push(`Mais pesados (materiais): ${listaMat}`);
-          }
-          if (n.triangulos > 300000 || n.chamadas > 150) {
-            linhasResumo.push(
-              `Aviso orçamento telemóvel: ${n.triangulos} triângulos (limite 300 000) e ${n.chamadas} chamadas (limite 150).`,
-            );
-          }
-          if (n.avisoTapados) linhasResumo.push(`Aviso: ${n.avisoTapados}`);
-        }
-        return [
-          ...saida,
-          texto(
-            [
-              ...linhasResumo,
-              ...rust,
-              ...notas,
-              sv && "Servidor do projeto:\n" + (await fechaServidor()).join("\n"),
-              consola(g.consola),
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          ),
-        ];
-      } finally {
-        await g.fechar();
-        await fechaServidor();
+      let salvo = null;
+      if (a.guardarEnsaio && Array.isArray(a.passos) && a.passos.length) {
+        salvo = gravarEnsaio(p, a.guardarEnsaio.ficheiro || a.guardarEnsaio.nome || "ensaio", {
+          nome: a.guardarEnsaio.nome || "Ensaio",
+          descricao: a.guardarEnsaio.descricao || "",
+          cena: a.cena || "",
+          aparelho: a.aparelho || "pc",
+          servidor: !!a.servidor,
+          passos: a.passos,
+        });
       }
+      const res = a.ensaio
+        ? await correrEnsaio(s, p, a.ensaio)
+        : salvo
+          ? await correrEnsaio(s, p, salvo.caminho)
+          : await executarPassos(s, p, {
+              cena: a.cena,
+              aparelho: a.aparelho ?? "pc",
+              servidor: !!a.servidor,
+              passos: a.passos ?? [],
+            });
+      const n = res.metricas;
+      const linhasResumo = [];
+      if (salvo) linhasResumo.push(`Ensaio gravado em ${salvo.caminho}.`);
+      if (res.afirmacoes.length) {
+        linhasResumo.push(
+          `Asserções: ${res.ok ? "PASSOU" : "FALHOU"} (${res.passou} certas, ${res.falhou} falhadas, ${res.duracaoMs} ms):`,
+          ...res.afirmacoes.map((af) => `  [${af.passou ? "OK" : "FALHOU"}] ${af.nome} (${af.detalhe})`),
+        );
+      }
+      if (n) {
+        const contagem =
+          n.triangulos !== undefined ? `${n.triangulos} triângulos` : `${n.sprites ?? 0} sprites`;
+        linhasResumo.push(
+          `Neste PC: ${n.fps} fps, ${contagem}, ${n.chamadas} chamadas, ${n.erros} erros no jogo.`,
+        );
+        const pt = n.partes;
+        linhasResumo.push(
+          `Tempos: CPU ${n.msCpu} ms (5% piores ${n.piores5} ms, máx ${n.maximo} ms) · lógica ${pt.logica} · física ${pt.fisica} · níveis ${pt.niveis} · tapados ${pt.tapados} · sombras ${pt.sombras} · lotes ${pt.lotes} · acabamento ${pt.acabamento}`,
+        );
+        if (n.materiais?.length) {
+          linhasResumo.push(
+            `Mais pesados (materiais): ${n.materiais.map((m) => `${m.nome} (${m.triangulos} tri, ${m.chamadas} ch)`).join(", ")}`,
+          );
+        }
+        if (n.triangulos > 300000 || n.chamadas > 150) {
+          linhasResumo.push(
+            `Aviso orçamento telemóvel: ${n.triangulos} triângulos (limite 300 000) e ${n.chamadas} chamadas (limite 150).`,
+          );
+        }
+        if (n.avisoTapados) linhasResumo.push(`Aviso: ${n.avisoTapados}`);
+      }
+      return [
+        ...res.fotos.map((f) => imagem(f.buffer)),
+        texto(
+          [
+            ...linhasResumo,
+            ...res.notas,
+            res.registoServidor?.length ? "Servidor do projeto:\n" + res.registoServidor.join("\n") : "",
+            consola(res.consola),
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        ),
+      ];
+    },
+  },
+  oficina_ensaios: {
+    d: "Gere e corre os ensaios automáticos guardados em ensaios/*.json do projeto (versionados com o projeto, excluídos automaticamente na exportação para o jogador e executáveis num clique no editor). acao: listar, gravar, correr, correr_todos, apagar.",
+    p: {
+      ...proj,
+      acao: { type: "string", enum: ["listar", "gravar", "correr", "correr_todos", "apagar"] },
+      ficheiro: { type: "string", description: "Nome ou caminho do ensaio (ex.: ensaios/movimento.json ou 'movimento')" },
+      nome: { type: "string", description: "gravar: título legível do ensaio" },
+      descricao: { type: "string", description: "gravar: o que este ensaio valida" },
+      cena: { type: "string", description: "gravar: cena alvo (vazio = cena principal)" },
+      aparelho: { type: "string", enum: ["pc", "telemovel", "telemovel-deitado"] },
+      servidor: { type: "boolean" },
+      passos: { type: "array", items: { type: "object" }, description: "gravar: passos e asserções do ensaio" },
+    },
+    r: ["projeto", "acao"],
+    f: async (a) => {
+      const p = P.achar(a.projeto);
+      if (a.acao === "listar") {
+        const lista = listarEnsaios(p);
+        if (!lista.length) return "Este projeto ainda não tem ensaios em ensaios/*.json.";
+        return lista
+          .map((e) => {
+            const st = e.ultimo
+              ? e.ultimo.ok
+                ? `PASSOU (${e.ultimo.passou} ok, ${e.ultimo.fps ?? "?"} fps)`
+                : `FALHOU (${e.ultimo.falhou} falhas, ${e.ultimo.errosConsola} erros)`
+              : "por correr";
+            return `- ${e.caminho}: «${e.nome}» (${e.passos} passos) · ${st}${e.descricao ? `\n  ${e.descricao}` : ""}`;
+          })
+          .join("\n");
+      }
+      if (a.acao === "gravar") {
+        const feito = gravarEnsaio(p, a.ficheiro || a.nome, {
+          nome: a.nome || a.ficheiro || "Ensaio",
+          descricao: a.descricao || "",
+          cena: a.cena || "",
+          aparelho: a.aparelho || "pc",
+          servidor: !!a.servidor,
+          passos: a.passos,
+        });
+        return `Gravei ${feito.caminho} («${feito.dados.nome}», ${feito.dados.passos.length} passos).`;
+      }
+      if (a.acao === "apagar") {
+        const apagado = apagarEnsaio(p, a.ficheiro || a.nome);
+        return `Apaguei ${apagado}.`;
+      }
+      const s = await nucleo();
+      if (a.acao === "correr") {
+        const r = await correrEnsaio(s, p, a.ficheiro || a.nome);
+        const linhas = [
+          `${r.caminho} («${r.dados.nome}»): ${r.ok ? "PASSOU" : "FALHOU"} (${r.passou} certas, ${r.falhou} falhadas, ${r.errosConsola} erros consola, ${r.duracaoMs} ms)`,
+          ...r.afirmacoes.map((af) => `  [${af.passou ? "OK" : "FALHOU"}] ${af.nome} (${af.detalhe})`),
+          consola(r.consola),
+        ];
+        return [...r.fotos.map((f) => imagem(f.buffer)), texto(linhas.join("\n"))];
+      }
+      const todos = await correrTodosEnsaios(s, p);
+      if (!todos.total) return "Não há ensaios em ensaios/*.json para correr.";
+      return [
+        `Ensaios: ${todos.passaram}/${todos.total} passaram (${todos.falharam} falharam).`,
+        ...todos.resultados.map(
+          (r) =>
+            `- [${r.ok ? "PASSOU" : "FALHOU"}] ${r.caminho} («${r.nome ?? r.dados?.nome}»): ${r.passou} ok, ${r.falhou} falhas, ${r.errosConsola} erros (${r.duracaoMs} ms)`,
+        ),
+      ].join("\n");
+    },
+  },
+  oficina_checkpoint: {
+    d: "Cria, lista, compara ou restaura checkpoints leves do projeto (guardados fora da pasta do jogo, para o humano ou a IA poderem voltar atrás sem medo). acao: criar, listar, comparar, restaurar.",
+    p: {
+      ...proj,
+      acao: { type: "string", enum: ["criar", "listar", "comparar", "restaurar"] },
+      id: { type: "string", description: "comparar/restaurar: id do checkpoint" },
+      titulo: { type: "string", description: "criar: título curto (ex.: 'Antes do boss final')" },
+      resumo: { type: "string", description: "criar: resumo do que mudou" },
+      autor: { type: "string", enum: ["ia", "humano"] },
+    },
+    r: ["projeto", "acao"],
+    f: (a) => {
+      const p = P.achar(a.projeto);
+      if (a.acao === "criar") {
+        const cp = criarCheckpoint(p, { titulo: a.titulo, autor: a.autor || "ia", resumo: a.resumo });
+        return `Checkpoint ${cp.id} criado («${cp.titulo}», ${cp.totalFicheiros} ficheiros guardados).`;
+      }
+      if (a.acao === "listar") {
+        const lista = listarCheckpoints(p);
+        if (!lista.length) return "Ainda não há checkpoints para este projeto.";
+        return lista
+          .map(
+            (cp) =>
+              `- ${cp.id} [${cp.autor}] «${cp.titulo}» (${cp.quando.slice(0, 19).replace("T", " ")}, ${cp.totalFicheiros} ficheiros)${cp.resumo ? ` — ${cp.resumo}` : ""}`,
+          )
+          .join("\n");
+      }
+      if (a.acao === "comparar") {
+        const diff = compararCheckpoint(p, a.id);
+        return [
+          `Checkpoint ${diff.id} («${diff.titulo}»):`,
+          `Alterados (${diff.alterados.length}): ${diff.alterados.join(", ") || "nenhum"}`,
+          `Novos desde então (${diff.novosAgora.length}): ${diff.novosAgora.join(", ") || "nenhum"}`,
+          `Apagados desde então (${diff.apagadosAgora.length}): ${diff.apagadosAgora.join(", ") || "nenhum"}`,
+        ].join("\n");
+      }
+      const res = restaurarCheckpoint(p, a.id);
+      return `Restaurado ${res.restaurado} («${res.titulo}»). Repostos: ${res.repostos.length}; removidos: ${res.removidos.length}. Cópia de segurança criada em ${res.seguranca.id}.`;
+    },
+  },
+  oficina_corrigir: {
+    d: "Autocorreção segura do projeto: completa «static precarregar» em guiões onde faltam caminhos de recursos/cenas, formata código legível e (com otimizarCenas:true) aplica otimizações seguras (Relva.sombra=false, Ambiente.qualidade='auto'). Cria checkpoint automático antes de gravar.",
+    p: {
+      ...proj,
+      experimentar: { type: "boolean", description: "true: mostra só o que mudaria, sem gravar" },
+      precarregar: { type: "boolean", description: "Por omissão true" },
+      formatarCodigo: { type: "boolean", description: "Por omissão true" },
+      otimizarCenas: { type: "boolean", description: "Por omissão false" },
+    },
+    r: ["projeto"],
+    f: async (a) => {
+      const res = await autocorrigirProjeto(P.achar(a.projeto), {
+        experimentar: !!a.experimentar,
+        precarregar: a.precarregar !== false,
+        formatarCodigo: a.formatarCodigo !== false,
+        otimizarCenas: !!a.otimizarCenas,
+      });
+      return [
+        res.experimentar ? "Pré-visualização (nada gravado):" : `Autocorreção aplicada${res.checkpoint ? ` (checkpoint ${res.checkpoint.id})` : ""}:`,
+        `static precarregar (${res.precarregar.length}): ${res.precarregar.map((x) => `${x.caminho} (+${x.faltam.join(", ")})`).join("; ") || "nada a juntar"}`,
+        `Código formatado (${res.codigoArrumado.length}): ${res.codigoArrumado.join(", ") || "nenhum"}`,
+        res.codigoFalhou.length ? `Com erro de sintaxe: ${res.codigoFalhou.join("; ")}` : "",
+        `Cenas otimizadas (${res.cenasOtimizadas.length}): ${res.cenasOtimizadas.join("; ") || "nenhuma"}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
     },
   },
   oficina_compilar: {
@@ -968,12 +1130,18 @@ const F = {
         linhas.push(
           `- ${c.ficheiro}: ${c.nos} nós${c.erros ? `, ${c.erros} erros` : ""}${c.avisos ? `, ${c.avisos} avisos` : ""}`,
         );
-      for (const e of r.erros.slice(0, 40))
-        linhas.push(`[ERRO] ${e.cena}${e.no ? " · " + e.no : ""}: ${e.mensagem}`);
-      for (const av of r.avisos.slice(0, 30))
-        linhas.push(`[AVISO] ${av.cena}${av.no ? " · " + av.no : ""}: ${av.mensagem}`);
-      for (const ot of (r.otimizacao ?? []).slice(0, 20))
-        linhas.push(`[OTIMIZAR] ${ot.cena}${ot.no ? " · " + ot.no : ""}: ${ot.mensagem}`);
+      for (const e of r.erros.slice(0, 40)) {
+        const dica = dicaDeCorrecao(e);
+        linhas.push(`[ERRO] ${e.cena}${e.no ? " · " + e.no : ""}: ${e.mensagem}${dica ? `\n  → Dica: ${dica}` : ""}`);
+      }
+      for (const av of r.avisos.slice(0, 30)) {
+        const dica = dicaDeCorrecao(av);
+        linhas.push(`[AVISO] ${av.cena}${av.no ? " · " + av.no : ""}: ${av.mensagem}${dica ? `\n  → Dica: ${dica}` : ""}`);
+      }
+      for (const ot of (r.otimizacao ?? []).slice(0, 20)) {
+        const dica = dicaDeCorrecao(ot);
+        linhas.push(`[OTIMIZAR] ${ot.cena}${ot.no ? " · " + ot.no : ""}: ${ot.mensagem}${dica ? `\n  → Dica: ${dica}` : ""}`);
+      }
       const aviso = P.avisoDoMotor(p);
       if (aviso)
         linhas.push(`[MOTOR] ${aviso} Joga-o, e depois usa oficina_motor com anotar: true.`);
@@ -1091,20 +1259,6 @@ function motorDoProjeto(p, { anotar, passar }) {
     return `Este projeto tem a sua própria cópia do motor, e usa-a (${diferentes} ficheiros diferentes do motor de agora). Para usar o da Oficina: passar: "ver", e depois passar: "sim".`;
   }
   return P.avisoDoMotor(p) || `Usa o motor da Oficina, versão ${motor.agora}, e já foi visto com ela.`;
-}
-/** Espera que o jogo arranque. Desiste cedo se já deu erro; só espera muito se o Rust estiver a compilar. */
-async function arrancou(g, motor, maximo) {
-  const fim = Date.now() + maximo;
-  let mau = 0;
-  while (Date.now() < fim) {
-    if (
-      await g.ate(motor ? "window.__motor?.tempo > 0.4" : "document.readyState === 'complete'", 400)
-    )
-      return true;
-    if (g.consola.some((c) => c.tipo === "erro" && !/favicon/.test(c.texto)) && ++mau > 5)
-      return false;
-  }
-  return false;
 }
 function estado(s, t) {
   const r = s.resumo(t);

@@ -36,7 +36,7 @@ import { escreverZip } from "./zip.mjs";
 /** Diz que a pasta foi feita por uma exportação, e por isso outra a pode refazer. */
 const MARCA = join("ab-runtime", "exportado.json");
 /** Pastas da raiz que não são do jogo: o código em Rust e o que já se exportou. */
-const PASTAS_DE_FORA = new Set(["backoffice", "modulos", "nativo", "build", "dist", "node_modules", "target"]);
+const PASTAS_DE_FORA = new Set(["backoffice", "modulos", "nativo", "build", "dist", "node_modules", "target", "ensaios"]);
 /** Notas para a Oficina e para o compilador. O jogo não as lê. */
 const FICHEIROS_DE_FORA = new Set(["app.json", "motor.json", "correr.mjs", "recursos.uid.json"]);
 /** O que uma página num browser não tem, por mais que o app.json o peça. */

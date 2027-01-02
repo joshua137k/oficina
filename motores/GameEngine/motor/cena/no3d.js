@@ -118,7 +118,13 @@ function refazerRamo(no) {
  * propriedade muda com definir()) e atualizar(dt).
  */
 export class NoCena extends No {
-  static props = {};
+  static props = {
+    nota: P.texto("", {
+      grupo: "Nota",
+      rotulo: "Nota",
+      dica: "Explicação curta do que este nó faz (para o humano e para a IA).",
+    }),
+  };
   static sinais = [];
 
   constructor(nome = "", props = null) {
@@ -206,6 +212,7 @@ export class NoCena extends No {
   definir(nome, valor) {
     const antes = this[nome];
     this[nome] = copia(valor);
+    if (nome === "nota") return this;
     if (
       this.arvore &&
       !this.constructor.leves?.includes(nome) &&

@@ -170,6 +170,8 @@ export function painelCena(acoes) {
           el("span.seta", { class: aberto ? "aberta" : "" }, filhos && icone("seta")),
           icone(ICONE_DE_TIPO[i.tipo] ?? "no3d"),
           aNomear === n._id ? caixaDoNome(n) : el("span.texto", n.nome),
+          n.props?.nota &&
+            el("span.com-nota", { title: "Nota: " + n.props.nota }, "nota"),
           (n.mudado || (n.mudancas && !d.estaAberta(n))) &&
             el("span.mudado", { title: "Diferente da cena de onde vem" }, "mudado"),
           gen?.estado === "aGerar" &&

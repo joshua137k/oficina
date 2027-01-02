@@ -77,6 +77,8 @@ let encaixe = false;
 let passos = { mover: 0.5, rodar: 15, escalar: 0.1 };
 let comGrelha = true;
 let comMarcas = true;
+let comEtiquetas = false;
+let todasColisoes = false;
 let montagem = 0;
 let porCamara = null;
 const vista = { ao: {}, jogo, arvore };
@@ -168,7 +170,7 @@ function limitesDe(no, soEste = false) {
         junta(l.min);
         junta(l.max);
       }
-    } else if (n.objetos && !(n instanceof C.Ambiente))
+    } else if (n.objetos && !(n instanceof C.Ambiente)) {
       for (const o of n.objetos.length > 400
         ? n.objetos.filter((_, i) => i % 5 === 0)
         : n.objetos) {
@@ -177,7 +179,16 @@ function limitesDe(no, soEste = false) {
         for (let i = 0; i < 8; i++)
           junta(ponto(m, [i & 1 ? q[0] : p[0], i & 2 ? q[1] : p[1], i & 4 ? q[2] : p[2]]));
       }
-    else if (n.constructor.fisico) for (const c of cantosDaForma(n)) junta(c);
+    } else if (n._camadas?.length || n._camada) {
+      const camadas = n._camadas ?? [n._camada];
+      for (const camM of camadas) {
+        const esf = camM?.esferaGeral;
+        if (esf && Number.isFinite(esf.centroX)) {
+          junta([esf.centroX - esf.raio, esf.centroY - esf.raio, esf.centroZ - esf.raio]);
+          junta([esf.centroX + esf.raio, esf.centroY + esf.raio, esf.centroZ + esf.raio]);
+        }
+      }
+    } else if (n.constructor.fisico) for (const c of cantosDaForma(n)) junta(c);
     if (!soEste) n.filhos.forEach(ver);
   };
   ver(no);
@@ -843,12 +854,21 @@ function desenharMarcas() {
   g.lineCap = "round";
   g.lineJoin = "round";
   marcas = [];
-  if (!raiz || porCamara) return;
+  if (!raiz) return;
+  if (porCamara && !comEtiquetas && !todasColisoes) return;
   const sel = new Set(escolhidos.map((i) => nos.get(i)).filter(Boolean));
   poses.desenhar(g, ecra);
-  if (comMarcas && !poses.aberto) {
+  const desenharFormaColisao = (n) => {
+    const corF = n.desligada
+      ? "#ff6b72aa"
+      : n.pai instanceof C.Area || n.sensor || n instanceof C.Area
+        ? "#66e0c2cc"
+        : (n.corDebug || CORES.fisica) + "cc";
+    forma(n, corF);
+  };
+  if ((comMarcas || todasColisoes) && !poses.aberto) {
     const ver = (n) => {
-      const m = marcaDe(n);
+      const m = !porCamara && comMarcas ? marcaDe(n) : null;
       if (m && n.matriz && (!isolados || isolado(n))) {
         const p = ecra(n.mundo);
         const dono = donoDe(n);
@@ -873,18 +893,56 @@ function desenharMarcas() {
           g.restore();
         }
       }
-      if (n.constructor.formaColisao && n.matriz && !sel.has(n)) {
-        const corF = n.desligada
-          ? "#ff6b7288"
-          : n.pai instanceof C.Area || n.sensor
-            ? "#66e0c299"
-            : (n.corDebug || CORES.fisica) + "99";
-        forma(n, corF);
+      if (n.matriz && (!isolados || isolado(n))) {
+        if (n.constructor.formaColisao && !sel.has(n)) desenharFormaColisao(n);
+        else if (todasColisoes && n.constructor.fisico && !sel.has(n)) {
+          const temFilhas = n.filhos?.some((f) => f.constructor.formaColisao);
+          if (!temFilhas) desenharFormaColisao(n);
+        }
       }
       n.filhos.forEach(ver);
     };
     ver(raiz);
   }
+  if (comEtiquetas && !poses.aberto) {
+    const ocupados = [];
+    g.save();
+    g.font = "600 11px system-ui, -apple-system, sans-serif";
+    g.textBaseline = "middle";
+    const etiquetar = (n) => {
+      if (n !== raiz && n.matriz && n.visivel !== false && (!isolados || isolado(n))) {
+        const lim = limitesDe(n, true);
+        const topo = lim
+          ? [(lim[0][0] + lim[1][0]) * 0.5, lim[1][1] + 0.15, (lim[0][2] + lim[1][2]) * 0.5]
+          : n.mundo;
+        const p = ecra(topo);
+        if (p && p.x > 8 && p.x < w - 8 && p.y > 10 && p.y < h - 10) {
+          const rotulo = n.nome;
+          const larg = Math.ceil(g.measureText(rotulo).width) + 10;
+          const alt = 18;
+          const rx = Math.round(Math.max(4, Math.min(w - larg - 4, p.x - larg * 0.5)));
+          const ry = Math.round(Math.max(4, Math.min(h - alt - 4, p.y - alt)));
+          const choca = ocupados.some(
+            ([ox, oy, ow, oh]) => rx < ox + ow + 2 && rx + larg + 2 > ox && ry < oy + oh + 2 && ry + alt + 2 > oy,
+          );
+          if (!choca && ocupados.length < 40) {
+            ocupados.push([rx, ry, larg, alt]);
+            g.fillStyle = "rgba(12, 16, 24, 0.82)";
+            g.strokeStyle = sel.has(n) ? CORES.sel : "rgba(148, 197, 255, 0.65)";
+            g.lineWidth = 1;
+            g.fillRect(rx, ry, larg, alt);
+            g.strokeRect(rx + 0.5, ry + 0.5, larg - 1, alt - 1);
+            g.fillStyle = "#f1f5f9";
+            g.fillText(rotulo, rx + 5, ry + alt * 0.5 + 0.5);
+          }
+        }
+      }
+      n.filhos.forEach(etiquetar);
+    };
+    etiquetar(raiz);
+    g.restore();
+  }
+  if (porCamara) return;
   for (const n of sel) {
     if (!n.matriz) continue;
     if (n.constructor.fisico) {
@@ -2599,6 +2657,216 @@ Object.assign(vista, {
   },
   perspetiva() {
     orb.orto = false;
+  },
+  visaoIa({ etiquetas = false, colisoes = false } = {}) {
+    comEtiquetas = !!etiquetas;
+    todasColisoes = !!colisoes;
+  },
+  camaraEm({ de, para = [0, 0, 0] } = {}) {
+    if (!Array.isArray(de) || de.length < 3) throw new Error("camara.de precisa de [x, y, z]");
+    const alvo = Array.isArray(para) && para.length >= 3 ? para : [0, 0, 0];
+    const vec = menos(de, alvo);
+    const dist = Math.max(0.2, norma(vec));
+    const sy = Math.max(-1, Math.min(1, vec[1] / dist));
+    porCamara = null;
+    destino = null;
+    orb.orto = false;
+    orb.alvo = [alvo[0], alvo[1], alvo[2]];
+    orb.dist = dist;
+    orb.subida = Math.max(-89, Math.min(89, (Math.asin(sy) * 180) / Math.PI));
+    orb.volta = (Math.atan2(vec[0], vec[2]) * 180) / Math.PI;
+    porCam();
+  },
+  mapaEspacial({ no: filtroNo = null, pertoDe = null, limite = 80 } = {}) {
+    const arr = (v) => v.map((x) => +Number(x).toFixed(2));
+    if (!raiz) return { modo: "vazio", nos: [], alertas: { flutuando: [], sobrepostos: [], foraDaCamara: [] } };
+    const eh2d = !!v2j.ativo;
+    const terrenoNo = !eh2d ? arvore.grupo("_terreno")[0] : null;
+    const w = canvas.clientWidth || innerWidth;
+    const h = canvas.clientHeight || innerHeight;
+    let camJogo = null;
+    const acharCam = (n) => {
+      if (camJogo) return;
+      if ((n instanceof C.Camara || n instanceof C.Camara2D) && n.ativa !== false && (n.canto ?? "nenhum") === "nenhum")
+        camJogo = n;
+      for (const f of n.filhos) acharCam(f);
+    };
+    acharCam(raiz);
+    const camRef = camJogo?.matriz ? camJogo : null;
+    const camPos = camRef ? camRef.mundo : cam.pos;
+    const naCam = (pontoMundo) => {
+      if (eh2d) return true;
+      const p = ecra(pontoMundo);
+      return !!p && p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h;
+    };
+    const IGNORA_FLUTUAR = new Set([
+      "No3D",
+      "Sol",
+      "Ambiente",
+      "Camara",
+      "LuzPonto",
+      "LuzFoco",
+      "Terreno",
+      "Agua",
+      "Particulas",
+      "Som",
+      "Animador",
+      "ArvoreDeAnimacao",
+      "SondaDeReflexo",
+      "Vento",
+      "Area",
+      "Relva",
+      "MultiMalha",
+      "Dispersao",
+      "Caminho3D",
+    ]);
+    const IGNORA_SOBREPOR = new Set([
+      "No3D",
+      "Terreno",
+      "Agua",
+      "Relva",
+      "MultiMalha",
+      "Dispersao",
+      "Area",
+      "Particulas",
+      "Decalque",
+      "Ambiente",
+      "Sol",
+      "Camara",
+      "LuzPonto",
+      "LuzFoco",
+      "Som",
+    ]);
+    const todos = [];
+    const percorre = (n, caminhoPai) => {
+      const caminho = caminhoPai ? `${caminhoPai}/${n.nome}` : n.nome;
+      const tipo = n.constructor?.name ?? "No";
+      const pos = eh2d ? (n.mundo2d ? [n.mundo2d.x, n.mundo2d.y, 0] : [0, 0, 0]) : n.matriz ? n.mundo : [0, 0, 0];
+      const lim = !eh2d && n !== raiz ? limitesDe(n, true) : null;
+      const caixa = lim
+        ? {
+            min: arr(lim[0]),
+            max: arr(lim[1]),
+            centro: arr([(lim[0][0] + lim[1][0]) * 0.5, (lim[0][1] + lim[1][1]) * 0.5, (lim[0][2] + lim[1][2]) * 0.5]),
+            tamanho: arr([lim[1][0] - lim[0][0], lim[1][1] - lim[0][1], lim[1][2] - lim[0][2]]),
+          }
+        : null;
+      let chaoY = null;
+      if (!eh2d && terrenoNo?.alturaEm) {
+        const cx = caixa ? caixa.centro[0] : pos[0];
+        const cz = caixa ? caixa.centro[2] : pos[2];
+        const alt = terrenoNo.alturaEm(cx, cz);
+        if (Number.isFinite(alt)) chaoY = +alt.toFixed(2);
+      }
+      const distCamara = +Math.hypot(pos[0] - camPos[0], pos[1] - camPos[1], pos[2] - camPos[2]).toFixed(2);
+      const visCam = caixa
+        ? naCam(caixa.centro) || naCam(caixa.min) || naCam(caixa.max)
+        : naCam(pos);
+      todos.push({
+        id: n._id,
+        noRef: n,
+        caminho,
+        nome: n.nome,
+        tipo,
+        pos: eh2d ? arr([pos[0], pos[1]]) : arr(pos),
+        rot: Array.isArray(n.rot) ? arr(n.rot) : typeof n.rot === "number" ? +n.rot.toFixed(1) : undefined,
+        escala: Array.isArray(n.escala) ? arr(n.escala) : undefined,
+        caixa,
+        chaoY,
+        distCamara,
+        naCamara: visCam,
+        colisor: !!n.constructor?.fisico,
+        visivel: n.visivel !== false,
+        nota: typeof n.nota === "string" && n.nota.trim() ? n.nota.trim() : undefined,
+      });
+      for (const f of n.filhos) percorre(f, caminho);
+    };
+    percorre(raiz, "");
+    const eAncestral = (a, b) => a.startsWith(b + "/") || b.startsWith(a + "/");
+    const solidos = todos.filter((x) => x.caixa && x.visivel && !IGNORA_SOBREPOR.has(x.tipo));
+    const flutuando = [];
+    const sobrepostos = [];
+    const foraDaCamara = [];
+    if (!eh2d) {
+      for (const item of todos) {
+        if (!item.caixa || !item.visivel || IGNORA_FLUTUAR.has(item.tipo)) continue;
+        let chaoRef = item.chaoY;
+        const cx = item.caixa.centro[0];
+        const cz = item.caixa.centro[2];
+        for (const outro of solidos) {
+          if (outro === item || eAncestral(item.caminho, outro.caminho)) continue;
+          const om = outro.caixa;
+          if (cx >= om.min[0] - 0.1 && cx <= om.max[0] + 0.1 && cz >= om.min[2] - 0.1 && cz <= om.max[2] + 0.1) {
+            if (om.max[1] <= item.caixa.min[1] + 0.15 && (chaoRef === null || om.max[1] > chaoRef)) {
+              chaoRef = om.max[1];
+            }
+          }
+        }
+        const alturaChao = chaoRef !== null ? +(item.caixa.min[1] - chaoRef).toFixed(2) : null;
+        item.alturaDoChao = alturaChao;
+        if (alturaChao !== null && alturaChao > 0.35) {
+          flutuando.push({ caminho: item.caminho, tipo: item.tipo, acimaDoChao: alturaChao, chaoY: chaoRef });
+        }
+        if (!item.naCamara && item.caminho.split("/").length <= 2) {
+          foraDaCamara.push(item.caminho);
+        }
+      }
+      for (let i = 0; i < solidos.length && sobrepostos.length < 15; i++) {
+        const a = solidos[i];
+        for (let j = i + 1; j < solidos.length && sobrepostos.length < 15; j++) {
+          const b = solidos[j];
+          if (eAncestral(a.caminho, b.caminho)) continue;
+          const ox = Math.min(a.caixa.max[0], b.caixa.max[0]) - Math.max(a.caixa.min[0], b.caixa.min[0]);
+          const oy = Math.min(a.caixa.max[1], b.caixa.max[1]) - Math.max(a.caixa.min[1], b.caixa.min[1]);
+          const oz = Math.min(a.caixa.max[2], b.caixa.max[2]) - Math.max(a.caixa.min[2], b.caixa.min[2]);
+          if (ox > 0.15 && oy > 0.15 && oz > 0.15) {
+            sobrepostos.push({
+              a: a.caminho,
+              b: b.caminho,
+              penetracao: arr([ox, oy, oz]),
+            });
+          }
+        }
+      }
+    }
+    let filtrados = todos.slice(1);
+    if (filtroNo) {
+      const alvo = String(filtroNo).replace(/^\/+/, "");
+      filtrados = filtrados.filter((x) => {
+        const semRaiz = x.caminho.replace(/^[^/]+\//, "");
+        return semRaiz === alvo || semRaiz.startsWith(alvo + "/") || x.nome === alvo;
+      });
+    }
+    if (pertoDe?.pos) {
+      const p0 = pertoDe.pos;
+      const raio = Number(pertoDe.raio) || 10;
+      filtrados = filtrados
+        .map((x) => ({
+          ...x,
+          distAlvo: +Math.hypot(
+            (x.pos[0] ?? 0) - (p0[0] ?? 0),
+            (x.pos[1] ?? 0) - (p0[1] ?? 0),
+            (x.pos[2] ?? 0) - (p0[2] ?? 0),
+          ).toFixed(2),
+        }))
+        .filter((x) => x.distAlvo <= raio)
+        .sort((a, b) => a.distAlvo - b.distAlvo);
+    }
+    const maxN = Math.max(1, Math.min(300, Number(limite) || 80));
+    const limScene = !eh2d ? limitesDe(raiz) : null;
+    return {
+      modo: eh2d ? "2d" : "3d",
+      totalNos: todos.length,
+      camaraAtiva: camRef ? { nome: camRef.nome, pos: arr(camPos) } : { nome: "editor", pos: arr(camPos) },
+      limitesCena: limScene ? { min: arr(limScene[0]), max: arr(limScene[1]) } : null,
+      nos: filtrados.slice(0, maxN).map(({ noRef, id, ...resto }) => resto),
+      cortados: Math.max(0, filtrados.length - maxN),
+      alertas: {
+        flutuando: flutuando.slice(0, 15),
+        sobrepostos: sobrepostos.slice(0, 15),
+        foraDaCamara: foraDaCamara.slice(0, 15),
+      },
+    };
   },
   pelaCamara(id) {
     if (porCamara && !id) {

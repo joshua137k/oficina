@@ -59,6 +59,9 @@ import { servidoresDeProjetos } from "./servidores.mjs";
 import { sitesExportados } from "./sites-exportados.mjs";
 import { sincronizarUids } from "./uid.mjs";
 import { verificarProjeto } from "./verificar.mjs";
+import { correrEnsaio, correrTodosEnsaios, listarEnsaios } from "./ensaios-jogo.mjs";
+import { contextoDoProjeto } from "./contexto-projeto.mjs";
+import { criarCheckpoint, listarCheckpoints, restaurarCheckpoint } from "./checkpoints.mjs";
 
 /** O que a janela 3D usa do editor. Ela corre noutra origem e só vê isto. */
 const FICHEIROS_DA_VISTA = new Set([
@@ -185,7 +188,7 @@ function obraParaCompilar(p) {
     if (Date.now() - statSync(join(obras, nome)).mtimeMs > 3 * 3600 * 1000)
       tirarObra(join(obras, nome));
   const obra = join(obras, `${p.id}-${randomBytes(3).toString("hex")}`);
-  Motor.montar(p.pasta, obra);
+  Motor.montar(p.pasta, obra, { semEnsaios: true });
   return obra;
 }
 
@@ -579,6 +582,42 @@ export async function criarServidor({
     juntarMovimentos: ({ id, caminho, rig, nomes }) =>
       juntarMovimentos(P.projeto(id), caminho, rig, nomes),
     verificar: ({ id }) => verificarProjeto(P.projeto(id)),
+    ensaiosListar: ({ id }) => listarEnsaios(P.projeto(id)),
+    ensaiosCorrer: async ({ id, caminho }) => {
+      const res = await correrEnsaio(eu, P.projeto(id), caminho);
+      return {
+        ...res.resumo,
+        notas: res.notas,
+        fotos: res.fotos.map((f) => ({ rotulo: f.rotulo, png: f.buffer.toString("base64") })),
+      };
+    },
+    ensaiosCorrerTodos: async ({ id }) => {
+      const todos = await correrTodosEnsaios(eu, P.projeto(id));
+      return {
+        ok: todos.ok,
+        total: todos.total,
+        passaram: todos.passaram,
+        falharam: todos.falharam,
+        resultados: todos.resultados.map((r) => ({
+          ...(r.resumo ?? {
+            caminho: r.caminho,
+            nome: r.nome,
+            ok: r.ok,
+            duracaoMs: r.duracaoMs,
+            passou: r.passou,
+            falhou: r.falhou,
+            errosConsola: r.errosConsola,
+            afirmacoes: r.afirmacoes,
+          }),
+          fotoFinal: r.fotos?.length ? r.fotos.at(-1).buffer.toString("base64") : null,
+        })),
+      };
+    },
+    contextoProjeto: ({ id }) => contextoDoProjeto(P.projeto(id), { detalhe: "resumo" }),
+    checkpointsListar: ({ id }) => listarCheckpoints(P.projeto(id)),
+    checkpointCriar: ({ id, titulo, resumo }) =>
+      criarCheckpoint(P.projeto(id), { titulo: titulo || "Checkpoint manual", autor: "humano", resumo: resumo || "" }),
+    checkpointRestaurar: ({ id, checkpointId }) => restaurarCheckpoint(P.projeto(id), checkpointId),
     fugas: ({ id, cena, vezes }) => {
       const p = P.projeto(id);
       if (cena) P.dentro(p, cena);

@@ -48,6 +48,7 @@ import { painelEstados } from "./estados.js";
 import { painelMovimentos } from "./movimentos.js";
 import { painelPoses } from "./poses.js";
 import { painelMedir } from "./medir.js";
+import { painelIa } from "./ia-painel.js";
 import { ecraProjetos } from "./projetos.js";
 import { esquecerTema, gravarTema } from "./tema.js";
 import {
@@ -1701,6 +1702,7 @@ E.movimentos = painelMovimentos(acoes);
 E.estados = painelEstados(acoes);
 E.poses = painelPoses(acoes);
 E.medir = painelMedir(acoes, { jogar: () => jogar(doc()?.ficheiro), guardarTudo });
+E.ia = painelIa(acoes, { guardarTudo });
 async function porNo(dados, ponto = null, paiId = null) {
   const d = doc();
   const i = infoDe(dados);
@@ -1883,6 +1885,7 @@ function menusDeTopo() {
       jogo && { texto: "Renomear símbolo", icone: "procurar", fn: FG.renomearSimbolo },
       jogo && { texto: "Ajuda dos nós", icone: "ajuda", fn: FG.ajudaNos },
       jogo && { texto: "Verificar cenas", icone: "visto", fn: () => E.medir.abrir("verificar") },
+      { texto: "Resumo / Ensaios da IA", icone: "visto", fn: () => E.ia.abrir("ensaios") },
       E.p.tipo !== "app" && "-",
       ...menuDoMotor(mudarOMotor),
       jogo &&
@@ -2525,6 +2528,8 @@ const abrirProjeto = tenta(async (id) => {
     E.poses.el,
     E.medir.puxa,
     E.medir.el,
+    E.ia.puxa,
+    E.ia.el,
     s.puxa,
     s.el,
   );
@@ -2598,6 +2603,10 @@ const abrirProjeto = tenta(async (id) => {
             { icone: "jogarcena", dica: "Jogar só a cena aberta (F6)" },
           ),
         ui.bParar,
+        botao("Ensaios IA", () => E.ia.alternar("ensaios"), {
+          icone: "visto",
+          dica: "Resumo das notas da IA, checkpoints e ensaios/*.json num clique",
+        }),
         ui.fora.els,
         botao(
           "Exportar",

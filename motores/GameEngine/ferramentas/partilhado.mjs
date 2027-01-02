@@ -328,12 +328,12 @@ export function copiarMotor(destino, modulos) {
  * @param {string} pasta
  * @param {string} destino Uma pasta nova ou vazia
  */
-export function montar(pasta, destino) {
+export function montar(pasta, destino, { semEnsaios = false } = {}) {
   const motorDaqui = usaMotorDaOficina(pasta);
   const rustDaqui = usaRustDaOficina(pasta);
   mkdirSync(destino, { recursive: true });
   for (const nome of readdirSync(pasta)) {
-    if (NAO_VAI.has(nome) || (rustDaqui && nome === "backoffice")) continue;
+    if (NAO_VAI.has(nome) || (semEnsaios && nome === "ensaios") || (rustDaqui && nome === "backoffice")) continue;
     cpSync(join(pasta, nome), join(destino, nome), {
       recursive: true,
       filter: (origem) => !/[\\/](node_modules|target|\.git)$/.test(origem),

@@ -58,6 +58,7 @@ export function painelMedir(acoes, correr) {
   }
 
   function abrir(qual = "desempenho") {
+    E.ia?.fechar?.();
     aberta = true;
     aba = qual;
     caixa.hidden = puxa.hidden = false;

@@ -29,6 +29,7 @@ const SEMPRE = new Set([
   "grupoVisual",
   "juntarNoJogo",
   "tamanhoZona",
+  "nota",
 ]);
 
 /**

@@ -76,7 +76,8 @@ export function guiaDosTipos(so = null, T = DO_MOTOR) {
       const C = T.tipos.get(n);
       L.push(`## ${n} (${grupo})\n${C.descricao}`);
       for (const [p, e] of Object.entries(C.props)) {
-        if (!so && (e.grupo === "Lugar" || (n !== "No3D" && e.grupo === "Desempenho"))) continue;
+        if (!so && (e.grupo === "Lugar" || (n !== "No3D" && e.grupo === "Desempenho") || (e.grupo === "Nota" && !["No", "No3D", "No2D"].includes(n))))
+          continue;
         L.push(
           `- ${p}: ${e.tipo}${e.opcoes ? " (" + e.opcoes.join(" | ") + ")" : ""}${e.unidade ? " em " + e.unidade : ""}, por omissão ${mostra(e.valor)}${e.min !== undefined ? `, de ${e.min}` : ""}${e.max !== undefined ? ` a ${e.max}` : ""}${e.dica ? ". " + e.dica : ""}`,
         );

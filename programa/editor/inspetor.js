@@ -697,6 +697,7 @@ export function painelInspetor(acoes) {
       qual,
       d.escolhidos.join(),
       i.tipo,
+      !!i.T,
       i.guiao,
       !!i.G,
       Object.keys(i.G?.props ?? {}).join(),
@@ -756,6 +757,41 @@ export function painelInspetor(acoes) {
           `Vem de ${n.copia.cena}. O que mudares aqui só muda em «${n.copia.nome}».`,
         ),
     );
+    // Nota da IA / humano sempre visível no topo do Inspetor
+    if (!outros && (!i.T || i.T.props?.nota)) {
+      const caixaNota = el("div.nota-no");
+      const campoNota = el("textarea.campo.nota-campo", {
+        rows: 2,
+        placeholder: "Nota do nó (o que a IA ou tu fizeste aqui)…",
+        "aria-label": "Nota do nó",
+        disabled: !!n.deDentro,
+        oninput: () => {
+          campoNota.style.height = "auto";
+          campoNota.style.height = Math.min(140, Math.max(40, campoNota.scrollHeight)) + "px";
+          caixaNota.classList.toggle("tem-nota", !!campoNota.value.trim());
+        },
+        onchange: () => {
+          const val = campoNota.value.trim();
+          acoes.mudarProp(ids, "nota", val, () => d.definir(ids, "nota", val || undefined, ""));
+        },
+      });
+      linhas.push(() => {
+        const a = d.no(n._id);
+        if (!a) return;
+        const val = a.props?.nota ?? "";
+        if (document.activeElement !== campoNota) {
+          campoNota.value = val;
+          campoNota.style.height = "auto";
+          campoNota.style.height = val ? Math.min(140, Math.max(44, campoNota.scrollHeight)) + "px" : "38px";
+        }
+        caixaNota.classList.toggle("tem-nota", !!val.trim());
+      });
+      caixaNota.append(
+        el("div.nota-cab", el("span", "Nota"), el("span.fraco", "Explicação IA / humano")),
+        campoNota,
+      );
+      cab.append(caixaNota);
+    }
     // Régua rápida quando dois nós espaciais estão escolhidos
     if (outros === 1) {
       const b = d.no(ids[1]);
@@ -821,6 +857,7 @@ export function painelInspetor(acoes) {
       : null;
     let corDaPeca = false;
     for (const [p, e] of Object.entries(i.T?.props ?? {})) {
+      if (p === "nota") continue;
       if (doFicheiro?.has(p)) continue;
       if (
         i.T.interface &&

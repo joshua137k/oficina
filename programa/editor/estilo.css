@@ -496,3 +496,21 @@ dialog.procurar { width: min(820px, 92vw); max-width: none; margin-top: 9vh; pad
 .ensaio { display: grid; gap: 8px; min-width: 0; }
 .ensaio-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
 .ensaio-ecra { max-width: 100%; max-height: 420px; object-fit: contain; border: 1px solid var(--linha); border-radius: 6px; }
+.nota-no { margin: 0 10px 10px; padding: 8px 9px; border-radius: 6px; background: var(--painel2, #1b202b); border: 1px solid var(--linha); border-left: 3px solid var(--linha); }
+.nota-no.tem-nota { border-left-color: var(--acento, #5da9ff); background: color-mix(in srgb, var(--acento, #5da9ff) 8%, var(--painel2, #1b202b)); }
+.nota-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--texto2, #b8c2d6); }
+.nota-campo { width: 100%; resize: vertical; min-height: 38px; font: inherit; font-size: 12px; line-height: 1.4; padding: 5px 7px; }
+.com-nota { font-size: 10px; padding: 1px 5px; border-radius: 999px; background: color-mix(in srgb, var(--acento, #5da9ff) 18%, transparent); color: var(--acento, #5da9ff); margin-left: 4px; flex-shrink: 0; }
+.ia-barra { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--linha); flex-wrap: wrap; }
+.ia-lista { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; overflow: auto; }
+.ia-cartao { padding: 8px 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--painel2, #1b202b); display: flex; flex-direction: column; gap: 4px; }
+.ia-clicavel { cursor: pointer; }
+.ia-clicavel:hover { border-color: var(--acento, #5da9ff); }
+.ia-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ia-badge-ok, .ia-badge-mal, .ia-badge-neutro { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; letter-spacing: 0.03em; }
+.ia-badge-ok { background: #164e31; color: #7ef2b1; }
+.ia-badge-mal { background: #5a1d24; color: #ff9aa6; }
+.ia-badge-neutro { background: #262f42; color: #b5c6e8; }
+.ia-falhas { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #ff9aa6; }
+.ia-nota-texto { margin: 2px 0 0; font-size: 12px; color: var(--texto, #e6ecf8); }
+.ia-foto { max-height: 120px; width: auto; align-self: flex-start; border-radius: 4px; border: 1px solid var(--linha); margin-top: 4px; }
